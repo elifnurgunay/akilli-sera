@@ -1,0 +1,68 @@
+[
+  {
+    "id": "co2-critical",
+    "description": "GÜVENLİK: CO2 > 1500 ppm ise fan tam güç + kritik alarm; 1200 altına inince kapat",
+    "enabled": true,
+    "zone": "*",
+    "priority": 5,
+    "cooldownSec": 30,
+    "when": { "sensor": "co2", "op": ">", "value": 1500 },
+    "release": { "sensor": "co2", "op": "<", "value": 1200 },
+    "then": [
+      { "command": { "actuator": "fan", "action": "ON" } },
+      { "alert": { "severity": "CRITICAL", "message": "CO2 kritik seviyede, fan tam güçte" } }
+    ],
+    "onRelease": [
+      { "command": { "actuator": "fan", "action": "OFF" } },
+      { "alert": { "severity": "INFO", "message": "CO2 normale döndü" } }
+    ]
+  },
+  {
+    "id": "drought-open-valve",
+    "description": "Nem < %40 VE sıcaklık > 30°C ise sulama vanasını 120 sn aç (darbeli sulama)",
+    "enabled": true,
+    "zone": "*",
+    "priority": 10,
+    "cooldownSec": 60,
+    "when": { "all": [
+      { "sensor": "humidity", "op": "<", "value": 40 },
+      { "sensor": "temperature", "op": ">", "value": 30 }
+    ]},
+    "then": [
+      { "command": { "actuator": "valve", "action": "ON", "durationSec": 120 } },
+      { "alert": { "severity": "WARNING", "message": "Kuraklık: nem düşük ve sıcaklık yüksek, vana açıldı" } }
+    ]
+  },
+  {
+    "id": "heat-fan-on",
+    "description": "Sıcaklık 10 sn boyunca > 32°C ise fan %80; 29°C altına inince kapat (histerezis)",
+    "enabled": true,
+    "zone": "*",
+    "priority": 20,
+    "cooldownSec": 60,
+    "forSec": 10,
+    "when": { "sensor": "temperature", "op": ">", "value": 32 },
+    "release": { "sensor": "temperature", "op": "<", "value": 29 },
+    "then": [
+      { "command": { "actuator": "fan", "action": "SET", "level": 80 } },
+      { "alert": { "severity": "WARNING", "message": "Sıcaklık yüksek, fan açıldı" } }
+    ],
+    "onRelease": [ { "command": { "actuator": "fan", "action": "OFF" } } ]
+  },
+  {
+    "id": "ph-out-of-range",
+    "description": "pH 5.5-6.5 dışına çıkarsa dozaj pompası 10 sn + alarm",
+    "enabled": true,
+    "zone": "*",
+    "priority": 30,
+    "cooldownSec": 120,
+    "when": { "any": [
+      { "sensor": "ph", "op": "<", "value": 5.5 },
+      { "sensor": "ph", "op": ">", "value": 6.5 }
+    ]},
+    "then": [
+      { "command": { "actuator": "doser", "action": "ON", "durationSec": 10 } },
+      { "alert": { "severity": "WARNING", "message": "pH aralık dışında" } }
+    ]
+  }
+]

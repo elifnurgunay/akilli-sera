@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sera/rule_set.schema.json",
+  "title": "RuleSet",
+  "description": "Geçerli kural setinin tamamı. API kurallar değişince yayınlar, kural motoru dinleyip yeniden yükler (hot reload). Her kural ayrıca rule.schema.json ile doğrulanır. Topic: sera/config/rules (retained)",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "ts",
+    "rules"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "ts": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  }
+}

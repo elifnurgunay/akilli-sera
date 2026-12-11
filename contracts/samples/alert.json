@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "alertId": "a7b8c9d0-1111-2222-3333-444455556666",
+  "zone": "zone-A",
+  "ruleId": "drought-open-valve",
+  "severity": "WARNING",
+  "message": "Kuraklık: nem düşük ve sıcaklık yüksek, vana açıldı",
+  "snapshot": { "humidity": 37.4, "temperature": 31.2 },
+  "ts": "2026-12-08T12:00:00.140Z"
+}

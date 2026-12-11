@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "actuatorId": "zone-A-valve-01",
+  "zone": "zone-A",
+  "state": "ON",
+  "level": 100,
+  "lastCommandId": "6f1c2a7e-0b7d-4a35-9d1e-1f2b3c4d5e6f",
+  "ts": "2026-12-08T12:00:00.155Z"
+}

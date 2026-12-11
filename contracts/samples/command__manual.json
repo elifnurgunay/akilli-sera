@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "commandId": "0b8e1f9c-3d2a-4c5b-8e7f-1a2b3c4d5e6f",
+  "actuatorId": "zone-A-fan-01",
+  "zone": "zone-A",
+  "action": "SET",
+  "level": 60,
+  "ts": "2026-12-08T12:05:10.000Z",
+  "source": { "user": "admin", "reason": "dashboard manuel kontrol" }
+}

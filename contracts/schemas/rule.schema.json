@@ -1,0 +1,225 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sera/rule.schema.json",
+  "title": "Rule",
+  "description": "Dinamik kural tanımı. Koşullar zone'un güncel değerleri üzerinde değerlendirilir. release/onRelease verilmezse kural cooldownSec aralıklarla tekrar tetiklenebilir (darbeli). Verilirse kural bir kez tetiklenir, release koşulu sağlanana kadar AKTİF kalır (histerezis).",
+  "type": "object",
+  "required": [
+    "id",
+    "enabled",
+    "zone",
+    "when",
+    "then"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$"
+    },
+    "description": {
+      "type": "string"
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "zone": {
+      "type": "string",
+      "description": "zone-A gibi veya tüm zone'lar için '*'"
+    },
+    "priority": {
+      "type": "integer",
+      "default": 100,
+      "description": "Küçük sayı = önce"
+    },
+    "cooldownSec": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 30,
+      "description": "Aynı kural aynı zone'da bu süre içinde tekrar tetiklenmez"
+    },
+    "forSec": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0,
+      "description": "Koşul bu kadar saniye kesintisiz sağlanmalı (titreşim önleme). Örn. 'sıcaklık 3 dk boyunca > 32'"
+    },
+    "when": {
+      "$ref": "#/$defs/condition"
+    },
+    "then": {
+      "$ref": "#/$defs/actions"
+    },
+    "release": {
+      "$ref": "#/$defs/condition",
+      "description": "Histerezis: kural AKTİF iken bu koşul sağlanınca onRelease çalışır ve kural PASİF olur. Örn. 32'de aç, 29'da kapat"
+    },
+    "onRelease": {
+      "$ref": "#/$defs/actions",
+      "description": "Kural bırakılınca yapılacaklar (örn. fan OFF)"
+    }
+  },
+  "$defs": {
+    "condition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "all"
+          ],
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "any"
+          ],
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "not"
+          ],
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/condition"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "sensor",
+            "op",
+            "value"
+          ],
+          "properties": {
+            "sensor": {
+              "enum": [
+                "humidity",
+                "temperature",
+                "co2",
+                "ph"
+              ]
+            },
+            "op": {
+              "enum": [
+                "<",
+                "<=",
+                ">",
+                ">=",
+                "==",
+                "!="
+              ]
+            },
+            "value": {
+              "type": "number"
+            }
+          }
+        }
+      ]
+    },
+    "action": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "command"
+          ],
+          "properties": {
+            "command": {
+              "type": "object",
+              "required": [
+                "actuator",
+                "action"
+              ],
+              "properties": {
+                "actuator": {
+                  "enum": [
+                    "valve",
+                    "lamp",
+                    "fan",
+                    "doser"
+                  ]
+                },
+                "index": {
+                  "type": "integer",
+                  "default": 1
+                },
+                "action": {
+                  "enum": [
+                    "ON",
+                    "OFF",
+                    "SET"
+                  ]
+                },
+                "level": {
+                  "type": "number"
+                },
+                "durationSec": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "alert"
+          ],
+          "properties": {
+            "alert": {
+              "type": "object",
+              "required": [
+                "severity",
+                "message"
+              ],
+              "properties": {
+                "severity": {
+                  "enum": [
+                    "INFO",
+                    "WARNING",
+                    "CRITICAL"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "actions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/action"
+      }
+    }
+  },
+  "dependentRequired": {
+    "release": [
+      "onRelease"
+    ],
+    "onRelease": [
+      "release"
+    ]
+  }
+}

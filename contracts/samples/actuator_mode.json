@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "actuatorId": "zone-A-fan-01",
+  "zone": "zone-A",
+  "mode": "MANUAL",
+  "by": "admin",
+  "ts": "2026-12-08T12:05:00.000Z"
+}

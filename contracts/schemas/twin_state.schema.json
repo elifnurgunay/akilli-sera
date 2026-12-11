@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sera/twin_state.schema.json",
+  "title": "TwinState",
+  "description": "Bir zone'un dijital ikiz anlık görüntüsü. Topic: sera/twin/{zone}/state",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "zone",
+    "ts",
+    "sensors",
+    "actuators",
+    "health"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "zone": {
+      "type": "string",
+      "pattern": "^zone-[A-Z]$"
+    },
+    "ts": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "sensors": {
+      "type": "object",
+      "description": "Sensör tipine göre zone ortalaması",
+      "properties": {
+        "humidity": {
+          "$ref": "#/$defs/agg"
+        },
+        "temperature": {
+          "$ref": "#/$defs/agg"
+        },
+        "co2": {
+          "$ref": "#/$defs/agg"
+        },
+        "ph": {
+          "$ref": "#/$defs/agg"
+        }
+      },
+      "additionalProperties": false
+    },
+    "actuators": {
+      "type": "object",
+      "description": "actuatorId -> {state, level}",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "state",
+          "level"
+        ],
+        "properties": {
+          "state": {
+            "enum": [
+              "ON",
+              "OFF",
+              "FAULT"
+            ]
+          },
+          "level": {
+            "type": "number"
+          },
+          "mode": {
+            "enum": [
+              "AUTO",
+              "MANUAL"
+            ]
+          }
+        }
+      }
+    },
+    "health": {
+      "enum": [
+        "OK",
+        "WARNING",
+        "CRITICAL"
+      ]
+    }
+  },
+  "$defs": {
+    "agg": {
+      "type": "object",
+      "required": [
+        "avg",
+        "min",
+        "max",
+        "count"
+      ],
+      "properties": {
+        "avg": {
+          "type": "number"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "count": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}

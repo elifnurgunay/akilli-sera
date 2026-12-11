@@ -1,0 +1,44 @@
+# GitHub kullanıcı adlarını yazın. Sahibin onayı olmadan o dosya/klasöre merge yapılmaz.
+# Sonraki satır öncekini ezer: önce genel, sonra özel kurallar.
+/contracts/              @kisi1 @kisi2 @kisi3 @kisi4
+/common/                 @kisi1 @kisi2 @kisi3 @kisi4
+/docker-compose.yml      @kisi1 @kisi2 @kisi3 @kisi4
+
+# Kişi 1 — Simülatör + Dashboard iskeleti / canlı panel
+/modules/simulator/      @kisi1
+/web/                    @kisi1
+
+# Kişi 2 — Kural motoru + kural yönetimi + olay günlüğü
+/modules/rule_engine/                     @kisi2
+/modules/api/app/routers/rules.py         @kisi2
+/modules/api/app/routers/events.py        @kisi2
+/modules/api/app/repositories/rules.py    @kisi2
+/modules/api/app/repositories/events.py   @kisi2
+/web/src/pages/RulesPage.jsx              @kisi2
+/web/src/pages/EventsPage.jsx             @kisi2
+
+# Kişi 3 — Dijital ikiz + manuel mod + API çekirdeği (giriş, MQTT köprüsü, WebSocket)
+/modules/digital_twin/                    @kisi3
+/modules/api/app/main.py                  @kisi3
+/modules/api/app/auth.py                  @kisi3
+/modules/api/app/bus.py                   @kisi3
+/modules/api/app/config.py                @kisi3
+/modules/api/app/deps.py                  @kisi3
+/modules/api/app/routers/live.py          @kisi3
+/modules/api/app/routers/control.py       @kisi3
+/modules/api/app/repositories/zones.py    @kisi3
+/web/src/components/ActuatorControl.jsx   @kisi3
+
+# Kişi 4 — Depolama + geçmiş, hasat, raporlar
+/modules/storage/                         @kisi4
+/infra/timescaledb/                       @kisi4
+/infra/grafana/                           @kisi4
+/modules/api/app/db.py                    @kisi4
+/modules/api/app/routers/history.py       @kisi4
+/modules/api/app/routers/harvests.py      @kisi4
+/modules/api/app/routers/reports.py       @kisi4
+/modules/api/app/repositories/history.py  @kisi4
+/modules/api/app/repositories/harvests.py @kisi4
+/web/src/pages/HistoryPage.jsx            @kisi4
+/web/src/pages/HarvestsPage.jsx           @kisi4
+/web/src/pages/ReportsPage.jsx            @kisi4

@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sera/command.schema.json",
+  "title": "Command",
+  "description": "Bir aktüatöre verilen emir (kural motorundan veya dashboard'dan manuel). Topic: sera/command/{zone}/{actuatorId}",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "commandId",
+    "actuatorId",
+    "zone",
+    "action",
+    "ts",
+    "source"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "commandId": {
+      "type": "string",
+      "description": "UUID; ack ve log eşleştirmesi için"
+    },
+    "actuatorId": {
+      "type": "string",
+      "pattern": "^zone-[A-Z]-(valve|lamp|fan|doser)-[0-9]{2}$"
+    },
+    "zone": {
+      "type": "string",
+      "pattern": "^zone-[A-Z]$"
+    },
+    "action": {
+      "enum": [
+        "ON",
+        "OFF",
+        "SET"
+      ]
+    },
+    "level": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "action=SET ise yüzde (vana açıklığı, lamba parlaklığı)"
+    },
+    "durationSec": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Verilirse süre sonunda otomatik OFF"
+    },
+    "ts": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "source": {
+      "type": "object",
+      "description": "Komutu kim verdi? Kural motoru -> ruleId, dashboard -> user (manuel mod)",
+      "properties": {
+        "ruleId": {
+          "type": "string"
+        },
+        "user": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "ruleId"
+          ]
+        },
+        {
+          "required": [
+            "user"
+          ]
+        }
+      ]
+    }
+  }
+}

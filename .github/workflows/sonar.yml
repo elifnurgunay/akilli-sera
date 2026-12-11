@@ -1,0 +1,47 @@
+# SonarQube Cloud (sonarcloud.io) veya kendi SonarQube sunucunuzla kod analizi.
+#
+# GitHub repo ayarları > Secrets and variables > Actions:
+#   Secret   SONAR_TOKEN        : SonarQube'da üretilen token (koda YAZILMAZ)
+#   Variable SONAR_HOST_URL     : https://sonarcloud.io  (veya kendi sunucunuzun adresi)
+#   Variable SONAR_ORGANIZATION : SonarCloud organizasyon anahtarı (kendi sunucuda boş bırakın)
+#
+# SONAR_TOKEN tanımlı değilse iş atlanır, CI kırmızıya dönmez.
+name: sonar
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  sonar:
+    runs-on: ubuntu-latest
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - name: Token var mı?
+        id: check
+        run: echo "enabled=${{ env.SONAR_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.enabled == 'true'
+        with:
+          fetch-depth: 0   # SonarQube'un "yeni kod" hesabı için tüm geçmiş gerekli
+
+      - uses: actions/setup-python@v5
+        if: steps.check.outputs.enabled == 'true'
+        with: { python-version: "3.12" }
+
+      - name: Testler ve kapsam raporu
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          pip install -r requirements-dev.txt
+          make coverage
+
+      - name: SonarQube taraması
+        if: steps.check.outputs.enabled == 'true'
+        uses: SonarSource/sonarqube-scan-action@v5
+        env:
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+        with:
+          args: >
+            ${{ vars.SONAR_ORGANIZATION != '' && format('-Dsonar.organization={0}', vars.SONAR_ORGANIZATION) || '' }}

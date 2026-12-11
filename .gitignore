@@ -1,0 +1,30 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+.env.*
+!.env.example
+.pytest_cache/
+*.egg-info/
+node_modules/
+web/dist/
+
+# Editör / IDE
+.vs/
+.vscode/
+.idea/
+*.suo
+*.user
+
+# İşletim sistemi
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Diğer
+*.log
+.ruff_cache/
+coverage/
+htmlcov/
+.coverage
+.scannerwork/

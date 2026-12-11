@@ -1,0 +1,15 @@
+apiVersion: 1
+datasources:
+  - name: TimescaleDB
+    uid: timescaledb
+    type: postgres
+    url: timescaledb:5432
+    user: $DB_USER            # şifreler ortam değişkeninden (docker-compose -> .env)
+    secureJsonData:
+      password: $DB_PASSWORD
+    jsonData:
+      database: $DB_NAME
+      sslmode: disable
+      timescaledb: true
+      postgresVersion: 1600
+    isDefault: true

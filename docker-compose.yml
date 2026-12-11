@@ -1,0 +1,127 @@
+# Akıllı Sera — tüm sistem
+#   python tools/make_env.py                             # ilk sefer: .env oluştur (şifreler rastgele üretilir)
+#   docker compose up -d mosquitto timescaledb           # sadece altyapı (geliştirirken)
+#   docker compose up --build                            # her şey → http://localhost:8080
+#   docker compose --profile grafana up                  # + Grafana (geliştirici aracı)
+#
+# Şifreler bu dosyada YOK: hepsi .env'den gelir (.env git'e girmez, bkz. .gitignore).
+# Değişken tanımlı değilse compose hata verip durur (${VAR:?...} sözdizimi).
+x-mqtt: &mqtt
+  MQTT_HOST: mosquitto
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    ports: ["1883:1883", "9001:9001"]
+    volumes:
+      - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    <<: *restart
+
+  timescaledb:
+    image: timescale/timescaledb:latest-pg16
+    environment:
+      POSTGRES_USER: ${DB_USER:?DB_USER .env içinde tanımlı olmalı}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD .env içinde tanımlı olmalı}
+      POSTGRES_DB: ${DB_NAME:?DB_NAME .env içinde tanımlı olmalı}
+    ports: ["5432:5432"]
+    volumes:
+      - ./infra/timescaledb/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - tsdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 10
+    <<: *restart
+
+  simulator:            # Modül 1
+    build: { context: ., dockerfile: modules/simulator/Dockerfile }
+    environment:
+      <<: *mqtt
+      SIM_SCENARIO: ${SIM_SCENARIO:-drought}
+      SIM_SENSORS_PER_TYPE: ${SIM_SENSORS_PER_TYPE:-25}   # 4 zone x 4 tip x 25 = 400 sensör
+      SIM_INTERVAL_SEC: "1"
+    depends_on: [mosquitto]
+    <<: *restart
+
+  rule-engine:          # Modül 2
+    build: { context: ., dockerfile: modules/rule_engine/Dockerfile }
+    environment:
+      <<: *mqtt
+    volumes:
+      - ./modules/rule_engine/rules:/app/module/rules:ro   # API yokken / ilk açılışta kullanılan kurallar
+    depends_on: [mosquitto]
+    <<: *restart
+
+  digital-twin:         # Modül 3
+    build: { context: ., dockerfile: modules/digital_twin/Dockerfile }
+    environment:
+      <<: *mqtt
+      TWIN_PUBLISH_SEC: "2"
+    depends_on: [mosquitto]
+    <<: *restart
+
+  storage:              # Modül 4
+    build: { context: ., dockerfile: modules/storage/Dockerfile }
+    environment:
+      <<: *mqtt
+      DB_DSN: postgresql://${DB_USER}:${DB_PASSWORD}@timescaledb:5432/${DB_NAME}
+    depends_on:
+      mosquitto: { condition: service_started }
+      timescaledb: { condition: service_healthy }
+    <<: *restart
+
+  api:                  # Ortak REST + WebSocket katmanı (router'lar modül sahiplerine ait)
+    build: { context: ., dockerfile: modules/api/Dockerfile }
+    environment:
+      <<: *mqtt
+      DB_DSN: postgresql://${DB_USER}:${DB_PASSWORD}@timescaledb:5432/${DB_NAME}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:?ADMIN_USERNAME .env içinde tanımlı olmalı}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD .env içinde tanımlı olmalı}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET .env içinde tanımlı olmalı}
+      SEED_RULES_DIR: /app/seed_rules
+    volumes:
+      - ./modules/rule_engine/rules:/app/seed_rules:ro     # kurallar tablosu boşsa buradan doldurulur
+    ports: ["8000:8000"]                                    # http://localhost:8000/docs
+    depends_on:
+      mosquitto: { condition: service_started }
+      timescaledb: { condition: service_healthy }
+    <<: *restart
+
+  web:                  # React dashboard (nginx ile servis edilir, /api isteklerini api'ye iletir)
+    build: { context: ./web }
+    ports: ["8080:80"]                                      # http://localhost:8080
+    depends_on: [api]
+    <<: *restart
+
+  grafana:              # Opsiyonel geliştirici aracı: docker compose --profile grafana up
+    image: grafana/grafana:11.3.0
+    profiles: [grafana]
+    ports: ["3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD .env içinde tanımlı olmalı}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: ${DB_NAME}
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on: [timescaledb]
+
+  sonarqube:            # Opsiyonel kod kalitesi aracı: docker compose --profile sonar up -d sonarqube
+    image: sonarqube:community
+    profiles: [sonar]
+    ports: ["9000:9000"]
+    environment:
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"   # Docker Desktop'ta vm.max_map_count hatasını önler
+    volumes:
+      - sonar_data:/opt/sonarqube/data
+      - sonar_extensions:/opt/sonarqube/extensions
+      - sonar_logs:/opt/sonarqube/logs
+
+volumes:
+  tsdata:
+  sonar_data:
+  sonar_extensions:
+  sonar_logs:

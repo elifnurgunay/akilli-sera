@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sera/telemetry.schema.json",
+  "title": "Telemetry",
+  "description": "Tek bir sensör okuması. Topic: sera/telemetry/{zone}/{type}/{sensorId}",
+  "type": "object",
+  "required": ["schemaVersion", "sensorId", "zone", "type", "value", "unit", "ts"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "sensorId": { "type": "string", "pattern": "^zone-[A-Z]-(humidity|temperature|co2|ph)-[0-9]{3}$" },
+    "zone": { "type": "string", "pattern": "^zone-[A-Z]$" },
+    "type": { "enum": ["humidity", "temperature", "co2", "ph"] },
+    "value": { "type": "number" },
+    "unit": { "enum": ["%", "C", "ppm", "pH"] },
+    "ts": { "type": "string", "format": "date-time" },
+    "quality": { "enum": ["ok", "suspect", "fault"], "default": "ok" }
+  }
+}

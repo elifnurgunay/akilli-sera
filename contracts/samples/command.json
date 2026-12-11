@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "commandId": "6f1c2a7e-0b7d-4a35-9d1e-1f2b3c4d5e6f",
+  "actuatorId": "zone-A-valve-01",
+  "zone": "zone-A",
+  "action": "ON",
+  "durationSec": 120,
+  "ts": "2026-12-08T12:00:00.140Z",
+  "source": { "ruleId": "drought-open-valve", "reason": "humidity=37.4 < 40 AND temperature=31.2 > 30" }
+}

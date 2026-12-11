@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "ts": "2026-12-08T12:00:00.000Z",
+  "rules": [
+    {
+      "id": "drought-open-valve",
+      "description": "Nem < %40 VE sıcaklık > 30°C ise sulama vanasını aç",
+      "enabled": true,
+      "zone": "*",
+      "priority": 10,
+      "cooldownSec": 60,
+      "when": {
+        "all": [
+          {
+            "sensor": "humidity",
+            "op": "<",
+            "value": 40
+          },
+          {
+            "sensor": "temperature",
+            "op": ">",
+            "value": 30
+          }
+        ]
+      },
+      "then": [
+        {
+          "command": {
+            "actuator": "valve",
+            "action": "ON",
+            "durationSec": 120
+          }
+        },
+        {
+          "alert": {
+            "severity": "WARNING",
+            "message": "Kuraklık: nem düşük ve sıcaklık yüksek, vana açıldı"
+          }
+        }
+      ]
+    }
+  ]
+}

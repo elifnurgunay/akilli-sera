@@ -1,0 +1,2 @@
+# sera-common (paho-mqtt, jsonschema) ayrıca kurulur: pip install -e ../../common
+pytest>=8

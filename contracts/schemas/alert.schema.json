@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sera/alert.schema.json",
+  "title": "Alert",
+  "description": "Kural tetiklendiğinde üretilen alarm. Topic: sera/alert/{zone}",
+  "type": "object",
+  "required": ["schemaVersion", "alertId", "zone", "ruleId", "severity", "message", "ts"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "alertId": { "type": "string" },
+    "zone": { "type": "string", "pattern": "^zone-[A-Z]$" },
+    "ruleId": { "type": "string" },
+    "severity": { "enum": ["INFO", "WARNING", "CRITICAL"] },
+    "message": { "type": "string" },
+    "snapshot": { "type": "object", "description": "Kural değerlendirilirken kullanılan değerler" },
+    "ts": { "type": "string", "format": "date-time" }
+  }
+}
