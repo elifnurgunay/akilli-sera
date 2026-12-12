@@ -39,7 +39,7 @@ jobs:
 
       - name: SonarQube taraması
         if: steps.check.outputs.enabled == 'true'
-        uses: SonarSource/sonarqube-scan-action@v5
+        uses: SonarSource/sonarqube-scan-action@v6
         env:
           SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
         with:
