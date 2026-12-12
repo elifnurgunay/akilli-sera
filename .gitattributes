@@ -6,3 +6,5 @@
 *.png binary
 *.jpg binary
 *.ttf binary
+*.sh text eol=lf
+infra/mosquitto/* text eol=lf

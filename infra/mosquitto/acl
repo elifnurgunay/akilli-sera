@@ -1,0 +1,37 @@
+# Akıllı Sera — MQTT erişim listesi (en az yetki ilkesi)
+# read  = abone olabilir, write = yayınlayabilir.
+# Listede olmayan her topic o kullanıcıya kapalıdır.
+
+user simulator
+topic write sera/telemetry/#
+
+user rule-engine
+topic read sera/telemetry/#
+topic read sera/config/rules
+topic write sera/command/#
+topic write sera/alert/#
+
+user digital-twin
+topic read sera/telemetry/#
+topic read sera/command/#
+topic read sera/mode/#
+topic write sera/actuator/#
+topic write sera/twin/#
+
+user storage
+topic read sera/telemetry/#
+topic read sera/command/#
+topic read sera/actuator/#
+topic read sera/alert/#
+
+user api
+topic read sera/twin/#
+topic read sera/actuator/#
+topic read sera/alert/#
+topic readwrite sera/mode/#
+topic write sera/command/#
+topic write sera/config/rules
+
+# Geliştirici araçları (tools/*.py) için tam yetki. Üretim kurulumunda bu bloğu silin.
+user dev
+topic readwrite sera/#
