@@ -7,7 +7,7 @@
 
 ## Kontrol listesi
 - [ ] `make lint` ve `make test` geçiyor (web değiştiyse `cd web && npm run build`)
-- [ ] Sadece kendi dosyalarımı değiştirdim (değilse nedenini yazdım, bkz. CODEOWNERS)
+- [ ] Sadece kendi dosyalarımı değiştirdim (değilse nedenini yazdım, bkz. docs/ROLLER.md)
 - [ ] Yeni/değişen mesaj alanı varsa önce `contracts/` PR'ı açıldı ve merge edildi
 - [ ] Koda şifre/anahtar yazmadım; yeni gizli değer gerekiyorsa `.env.example`'a sadece değişken adını ekledim
 - [ ] README'deki TODO listesini güncelledim

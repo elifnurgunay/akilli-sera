@@ -64,7 +64,7 @@ python tools/mqtt_tail.py                       # akan mesajları izle (✓ şem
 
 ### 1. Dikey dilimler
 Her kişi kendi modülünü **uçtan uca** sahiplenir: arka uç + API router'ı + dashboard sayfası.
-Ayrıntı: [`docs/ROLLER.md`](docs/ROLLER.md) ve [`.github/CODEOWNERS`](.github/CODEOWNERS).
+Ayrıntı: [`docs/ROLLER.md`](docs/ROLLER.md). Her PR repo sahibinin onayıyla merge edilir ([`.github/CODEOWNERS`](.github/CODEOWNERS)).
 
 | Kişi | Arka uç | API | Dashboard |
 |---|---|---|---|

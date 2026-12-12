@@ -6,7 +6,7 @@
 4 kişi paralel çalışacak, ortak sözleşmeyi paylaşacak ve tek komutla tüm sistemi ayağa kaldırmak istiyor.
 
 ## Karar
-Tek Git reposu: `contracts/` + `common/` ortak, her modül `modules/<ad>/` altında ve tek sahibi var (CODEOWNERS). Branch adı `feat/<modül>/<konu>`, `main`'e yalnızca PR + yeşil CI ile girilir. Tüm sistem `docker compose up` ile çalışır.
+Tek Git reposu: `contracts/` + `common/` ortak, her modül `modules/<ad>/` altında ve tek sorumlusu var (`docs/ROLLER.md`); tüm PR'ları repo sahibi onaylar (CODEOWNERS). Branch adı `feat/<modül>/<konu>`, `main`'e yalnızca PR + yeşil CI ile girilir. Tüm sistem `docker compose up` ile çalışır.
 
 ## Alternatifler
 | Alternatif | Artı | Eksi |
@@ -17,4 +17,4 @@ Tek Git reposu: `contracts/` + `common/` ortak, her modül `modules/<ad>/` altı
 ## Sonuçlar
 + Sözleşme değişikliği ve onu kullanan kod aynı PR geçmişinde görülür.
 + Klasör sahipliği sayesinde çakışma neredeyse yok.
-− Modüller ayrı servis olsa da aynı repoda; disiplin (başkasının klasörüne dokunmamak) CODEOWNERS ile sağlanır.
+− Modüller ayrı servis olsa da aynı repoda; disiplin (başkasının klasörüne dokunmamak) PR incelemesiyle sağlanır.

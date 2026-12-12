@@ -1,6 +1,6 @@
 # API — Dashboard için REST + WebSocket katmanı
 
-**Sahipleri:** router başına modül sahibi (bkz. `.github/CODEOWNERS`) · Çekirdek: Kişi 3
+**Sahipleri:** router başına modül sorumlusu (bkz. `docs/ROLLER.md`) · Çekirdek: Kişi 3
 
 İnce bir katmandır (iş kuralı yok): MQTT'ye sözleşmeye uygun mesaj yayınlar, TimescaleDB'den okur,
 canlı veriyi WebSocket ile tarayıcıya iter. Dokümantasyon: http://localhost:8000/docs
