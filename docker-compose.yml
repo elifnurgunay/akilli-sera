@@ -1,9 +1,13 @@
 # Akıllı Sera — tüm sistem
-#   python tools/make_env.py                             # ilk sefer: .env oluştur (şifreler rastgele üretilir)
+#   python tools/make_env.py                             # ilk sefer: .env oluştur / eksikleri tamamla
 #   docker compose up -d mosquitto timescaledb           # sadece altyapı (geliştirirken)
 #   docker compose up --build                            # her şey → http://localhost:8080
 #   docker compose --profile grafana up                  # + Grafana (geliştirici aracı)
+#   docker compose --profile sonar up -d sonarqube       # + SonarQube (kod kalitesi)
 #
+# MQTT: anonim bağlantı kapalı; her servis kendi kullanıcısıyla bağlanır (infra/mosquitto/acl).
+# Portlar varsayılan olarak yalnızca bu bilgisayara açıktır. Ağdaki başka bir bilgisayardan
+# erişmek gerekirse kendi .env dosyanıza BIND_ADDR=0.0.0.0 yazın (web:8080 her zaman açık).
 # Şifreler bu dosyada YOK: hepsi .env'den gelir (.env git'e girmez, bkz. .gitignore).
 # Değişken tanımlı değilse compose hata verip durur (${VAR:?...} sözdizimi).
 x-mqtt: &mqtt
@@ -15,9 +19,18 @@ x-restart: &restart
 services:
   mosquitto:
     image: eclipse-mosquitto:2
-    ports: ["1883:1883", "9001:9001"]
+    entrypoint: ["sh", "/mosquitto/config/entrypoint.sh"]   # şifre dosyasını .env'den üretir
+    environment:
+      MQTT_PASS_SIMULATOR: ${MQTT_PASS_SIMULATOR:?MQTT_PASS_SIMULATOR .env içinde tanımlı olmalı}
+      MQTT_PASS_RULE_ENGINE: ${MQTT_PASS_RULE_ENGINE:?MQTT_PASS_RULE_ENGINE .env içinde tanımlı olmalı}
+      MQTT_PASS_DIGITAL_TWIN: ${MQTT_PASS_DIGITAL_TWIN:?MQTT_PASS_DIGITAL_TWIN .env içinde tanımlı olmalı}
+      MQTT_PASS_STORAGE: ${MQTT_PASS_STORAGE:?MQTT_PASS_STORAGE .env içinde tanımlı olmalı}
+      MQTT_PASS_API: ${MQTT_PASS_API:?MQTT_PASS_API .env içinde tanımlı olmalı}
+      MQTT_PASS_DEV: ${MQTT_PASS_DEV:-}                     # boşsa dev kullanıcısı oluşmaz
+    ports: ["${BIND_ADDR:-127.0.0.1}:1883:1883"]           # 9001 WebSocket kaldırıldı
     volumes:
-      - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./infra/mosquitto:/mosquitto/config:ro              # mosquitto.conf, acl, entrypoint.sh
+      - mqttdata:/mosquitto/data                            # retained mesajlar kalıcı
     <<: *restart
 
   timescaledb:
@@ -26,7 +39,7 @@ services:
       POSTGRES_USER: ${DB_USER:?DB_USER .env içinde tanımlı olmalı}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD .env içinde tanımlı olmalı}
       POSTGRES_DB: ${DB_NAME:?DB_NAME .env içinde tanımlı olmalı}
-    ports: ["5432:5432"]
+    ports: ["${BIND_ADDR:-127.0.0.1}:5432:5432"]
     volumes:
       - ./infra/timescaledb/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
       - tsdata:/var/lib/postgresql/data
@@ -40,6 +53,8 @@ services:
     build: { context: ., dockerfile: modules/simulator/Dockerfile }
     environment:
       <<: *mqtt
+      MQTT_USERNAME: simulator
+      MQTT_PASSWORD: ${MQTT_PASS_SIMULATOR}
       SIM_SCENARIO: ${SIM_SCENARIO:-drought}
       SIM_SENSORS_PER_TYPE: ${SIM_SENSORS_PER_TYPE:-25}   # 4 zone x 4 tip x 25 = 400 sensör
       SIM_INTERVAL_SEC: "1"
@@ -50,6 +65,8 @@ services:
     build: { context: ., dockerfile: modules/rule_engine/Dockerfile }
     environment:
       <<: *mqtt
+      MQTT_USERNAME: rule-engine
+      MQTT_PASSWORD: ${MQTT_PASS_RULE_ENGINE}
     volumes:
       - ./modules/rule_engine/rules:/app/module/rules:ro   # API yokken / ilk açılışta kullanılan kurallar
     depends_on: [mosquitto]
@@ -59,6 +76,8 @@ services:
     build: { context: ., dockerfile: modules/digital_twin/Dockerfile }
     environment:
       <<: *mqtt
+      MQTT_USERNAME: digital-twin
+      MQTT_PASSWORD: ${MQTT_PASS_DIGITAL_TWIN}
       TWIN_PUBLISH_SEC: "2"
     depends_on: [mosquitto]
     <<: *restart
@@ -67,6 +86,8 @@ services:
     build: { context: ., dockerfile: modules/storage/Dockerfile }
     environment:
       <<: *mqtt
+      MQTT_USERNAME: storage
+      MQTT_PASSWORD: ${MQTT_PASS_STORAGE}
       DB_DSN: postgresql://${DB_USER}:${DB_PASSWORD}@timescaledb:5432/${DB_NAME}
     depends_on:
       mosquitto: { condition: service_started }
@@ -77,6 +98,8 @@ services:
     build: { context: ., dockerfile: modules/api/Dockerfile }
     environment:
       <<: *mqtt
+      MQTT_USERNAME: api
+      MQTT_PASSWORD: ${MQTT_PASS_API}
       DB_DSN: postgresql://${DB_USER}:${DB_PASSWORD}@timescaledb:5432/${DB_NAME}
       ADMIN_USERNAME: ${ADMIN_USERNAME:?ADMIN_USERNAME .env içinde tanımlı olmalı}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD .env içinde tanımlı olmalı}
@@ -84,7 +107,7 @@ services:
       SEED_RULES_DIR: /app/seed_rules
     volumes:
       - ./modules/rule_engine/rules:/app/seed_rules:ro     # kurallar tablosu boşsa buradan doldurulur
-    ports: ["8000:8000"]                                    # http://localhost:8000/docs
+    ports: ["${BIND_ADDR:-127.0.0.1}:8000:8000"]           # http://localhost:8000/docs
     depends_on:
       mosquitto: { condition: service_started }
       timescaledb: { condition: service_healthy }
@@ -92,14 +115,14 @@ services:
 
   web:                  # React dashboard (nginx ile servis edilir, /api isteklerini api'ye iletir)
     build: { context: ./web }
-    ports: ["8080:80"]                                      # http://localhost:8080
+    ports: ["8080:80"]                                      # http://localhost:8080 (ağa açık)
     depends_on: [api]
     <<: *restart
 
   grafana:              # Opsiyonel geliştirici aracı: docker compose --profile grafana up
     image: grafana/grafana:11.3.0
     profiles: [grafana]
-    ports: ["3000:3000"]
+    ports: ["${BIND_ADDR:-127.0.0.1}:3000:3000"]
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD .env içinde tanımlı olmalı}
       DB_USER: ${DB_USER}
@@ -112,7 +135,7 @@ services:
   sonarqube:            # Opsiyonel kod kalitesi aracı: docker compose --profile sonar up -d sonarqube
     image: sonarqube:community
     profiles: [sonar]
-    ports: ["9000:9000"]
+    ports: ["${BIND_ADDR:-127.0.0.1}:9000:9000"]
     environment:
       SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"   # Docker Desktop'ta vm.max_map_count hatasını önler
     volumes:
@@ -122,6 +145,7 @@ services:
 
 volumes:
   tsdata:
+  mqttdata:
   sonar_data:
   sonar_extensions:
   sonar_logs:

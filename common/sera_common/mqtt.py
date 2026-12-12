@@ -19,6 +19,20 @@ def make_client(name: str) -> mqtt.Client:
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"{name}-{os.getpid()}")
     return client
 
+def _apply_credentials(client: mqtt.Client) -> None:
+    """Kullanıcı adı/şifre ve (istenirse) TLS ayarı. Değerler yalnızca ortam değişkeninden gelir.
+
+    MQTT_USERNAME / MQTT_PASSWORD : broker kullanıcısı (bkz. infra/mosquitto/acl)
+    MQTT_TLS=1                    : şifreli bağlantı (bulut broker'ı için; MQTT_PORT genelde 8883)
+    MQTT_CA_FILE                  : özel CA sertifikası (boşsa sistemin sertifikaları)
+    """
+    user = os.getenv("MQTT_USERNAME")
+    if user:
+        client.username_pw_set(user, os.getenv("MQTT_PASSWORD", ""))
+    else:
+        log.warning("MQTT_USERNAME tanımlı değil: broker anonim bağlantıyı reddedecek")
+    if os.getenv("MQTT_TLS", "0") == "1":
+        client.tls_set(ca_certs=os.getenv("MQTT_CA_FILE") or None)
 
 def connect(client: mqtt.Client, max_wait_sec: float = 60.0) -> None:
     """Broker'a bağlanır. Broker henüz açılmadıysa (docker compose sırası) artan
@@ -26,6 +40,7 @@ def connect(client: mqtt.Client, max_wait_sec: float = 60.0) -> None:
     (reconnect_delay_set) ve on_connect içinde abonelikler yenilenir."""
     host = os.getenv("MQTT_HOST", "localhost")
     port = int(os.getenv("MQTT_PORT", "1883"))
+    _apply_credentials(client)
     client.reconnect_delay_set(min_delay=1, max_delay=30)
     delay, waited = 1.0, 0.0
     while True:
@@ -56,6 +71,10 @@ def subscribe_json(client: mqtt.Client, topics: list[tuple[str, int]],
     Şemaya uymayan mesajlar loglanıp atlanır (sistemi düşürmez)."""
 
     def on_connect(c, userdata, flags, reason_code, properties):
+        if reason_code.is_failure:
+            log.error("Broker bağlantıyı reddetti: %s (kullanıcı adı/şifre veya ACL'i kontrol edin)",
+                      reason_code)
+            return
         log.info("Bağlandı (%s), abone olunuyor: %s", reason_code, [t for t, _ in topics])
         c.subscribe(topics)
 
