@@ -14,7 +14,9 @@ x-mqtt: &mqtt
   MQTT_HOST: mosquitto
 
 x-restart: &restart
-  restart: unless-stopped
+  # "no": servisler sadece `docker compose up` ile başlar; Docker açılınca kendiliğinden kalkmaz.
+  # Bağlantı kopmalarına karşı modüllerin kendi yeniden bağlanma mantığı var (sera_common.connect, API havuzu).
+  restart: "no"
 
 services:
   mosquitto:
@@ -39,7 +41,9 @@ services:
       POSTGRES_USER: ${DB_USER:?DB_USER .env içinde tanımlı olmalı}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD .env içinde tanımlı olmalı}
       POSTGRES_DB: ${DB_NAME:?DB_NAME .env içinde tanımlı olmalı}
-    ports: ["${BIND_ADDR:-127.0.0.1}:5432:5432"]
+    # Servisler DB'ye iç ağdan (timescaledb:5432) bağlanır; bu port sadece dışarıdan araçla bağlanmak için.
+    # Windows 5432'yi ayırmışsa .env içinde DB_HOST_PORT=15432 gibi başka bir port verin.
+    ports: ["${BIND_ADDR:-127.0.0.1}:${DB_HOST_PORT:-5432}:5432"]
     volumes:
       - ./infra/timescaledb/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
       - tsdata:/var/lib/postgresql/data
