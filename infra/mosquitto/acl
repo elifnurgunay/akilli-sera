@@ -16,8 +16,10 @@ user digital-twin
 topic read sera/telemetry/#
 topic read sera/command/#
 topic read sera/mode/#
+topic read sera/fault/#
 topic write sera/actuator/#
 topic write sera/twin/#
+topic write sera/alert/#
 
 user storage
 topic read sera/telemetry/#

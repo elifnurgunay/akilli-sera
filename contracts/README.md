@@ -14,9 +14,10 @@ koduna bakmak zorunda değildir; herkes sadece buradaki sözleşmeye uyar.
 | `sera/command/{zone}/{actuatorId}` | Kural motoru, API (manuel) | Dijital ikiz (aktüatörler) , Depolama | `command.schema.json` | 1 |
 | `sera/actuator/{zone}/{actuatorId}/state` | Dijital ikiz | Kural motoru (opsiyonel), Depolama | `actuator_state.schema.json` | 1 (retained) |
 | `sera/twin/{zone}/state` | Dijital ikiz | API (WebSocket ile dashboard'a) | `twin_state.schema.json` | 0 (retained) |
-| `sera/alert/{zone}` | Kural motoru | Depolama, API (canlı uyarı) | `alert.schema.json` | 1 |
+| `sera/alert/{zone}` | Kural motoru, Dijital ikiz (`twin-*`) | Depolama, API (canlı uyarı) | `alert.schema.json` | 1 |
 | `sera/mode/{zone}/{actuatorId}` | API (dashboard) | Dijital ikiz, API | `actuator_mode.schema.json` | 1 (retained) |
 | `sera/config/rules` | API (dashboard) | Kural motoru (hot reload) | `rule_set.schema.json` | 1 (retained) |
+| `sera/fault/{zone}/{actuatorId}` | Geliştirici aracı (demo) | Dijital ikiz | `actuator_fault.schema.json` | 1 |
 
 > `sera/command/...` artık iki kaynaktan gelebilir: kural motoru (`source.ruleId`) veya
 > dashboard'dan manuel kontrol (`source.user`). Dijital ikiz, aktüatör **AUTO** moddaysa sadece
