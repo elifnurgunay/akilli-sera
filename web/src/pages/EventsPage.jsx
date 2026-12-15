@@ -25,7 +25,7 @@ export default function EventsPage() {
   useEffect(() => {
     const q = new URLSearchParams({ limit: 500, ...(filter.zone && { zone: filter.zone }), ...(filter.kind && { kind: filter.kind }) })
     const load = () => api(`/api/events?${q}`).then((r) => { setRows(r); setError('') }).catch((e) => setError(e.message))
-    load()
+    void load()
     const t = setInterval(load, 10000)
     return () => clearInterval(t)
   }, [filter.zone, filter.kind])

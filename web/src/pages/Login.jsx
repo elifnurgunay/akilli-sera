@@ -50,7 +50,7 @@ export default function Login({ onLogin }) {
             <span className="hint">Şifre, proje klasöründeki .env dosyasında ADMIN_PASSWORD satırındadır.</span>
           </label>
           {error && <div className="error" role="alert">{error}</div>}
-          <button className="btn" disabled={busy}>{busy ? 'Giriş yapılıyor…' : 'Giriş yap'}</button>
+          <button type="submit" className="btn" disabled={busy}>{busy ? 'Giriş yapılıyor…' : 'Giriş yap'}</button>
         </form>
       </section>
     </div>

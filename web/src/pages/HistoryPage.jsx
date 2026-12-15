@@ -34,7 +34,7 @@ export default function HistoryPage() {
   const step = { '24h': 10 / 60, '7d': 1, '30d': 6 }[q.range]
   const f = (v) => (Number.isFinite(v) ? `${v.toFixed(dec(q.type))}${s.unit ? ` ${s.unit}` : ''}` : '—')
   const stats = [
-    ['En düşük', f(Math.min(...avgs))], ['Ortalama', f(avgs.reduce((a, b) => a + b, 0) / (avgs.length || NaN))],
+    ['En düşük', f(Math.min(...avgs))], ['Ortalama', f(avgs.reduce((a, b) => a + b, 0) / (avgs.length || Number.NaN))],
     ['En yüksek', f(Math.max(...avgs))], ['Hedef dışında', data.length ? `${Math.round(out * step * 10) / 10} saat` : '—'],
   ]
 

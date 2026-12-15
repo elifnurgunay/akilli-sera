@@ -27,7 +27,7 @@ export default function HarvestsPage() {
   const [error, setError] = useState('')
 
   const load = () => api('/api/harvests').then(setRows).catch((e) => setError(e.message))
-  useEffect(() => { load() }, [])
+  useEffect(() => { void load() }, [])
 
   const submit = async (e) => {
     e.preventDefault(); setError('')
@@ -37,12 +37,12 @@ export default function HarvestsPage() {
         body: { ...form, yield_kg: +form.yield_kg, note: form.note || null,
           period_start: `${form.period_start}T00:00:00Z`, period_end: `${form.period_end}T23:59:59Z` },
       })
-      setForm({ ...form, yield_kg: '', note: '' }); load()
+      setForm({ ...form, yield_kg: '', note: '' }); await load()
     } catch (err) { setError(err.message) }
   }
   const remove = async (id) => {
     if (!window.confirm('Hasat kaydı silinsin mi? Bu işlem geri alınamaz.')) return
-    try { await api(`/api/harvests/${id}`, { method: 'DELETE' }); load() } catch (e) { setError(e.message) }
+    try { await api(`/api/harvests/${id}`, { method: 'DELETE' }); await load() } catch (e) { setError(e.message) }
   }
   const cmp = compare(rows)
 
@@ -72,7 +72,7 @@ export default function HarvestsPage() {
           <label className="field" style={{ flex: '1 1 320px' }}>Not (isteğe bağlı)
             <input value={form.note} placeholder="ör. hasattan önce 3 gün sıcak hava dalgası" onChange={(e) => setForm({ ...form, note: e.target.value })} />
           </label>
-          <button className="btn" style={{ minHeight: 44, minWidth: 140 }}>Kaydet</button>
+          <button type="submit" className="btn" style={{ minHeight: 44, minWidth: 140 }}>Kaydet</button>
         </div>
       </form>
       {error && <div className="error" role="alert">{error}</div>}
