@@ -1,5 +1,4 @@
-from sera_common import SENSOR_TYPES, ZONES, is_valid
-from sim.scenarios import drought
+﻿from sera_common import SENSOR_TYPES, ZONES, is_valid
 from sim.sensors import VirtualSensor
 
 
