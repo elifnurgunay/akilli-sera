@@ -1,6 +1,6 @@
-from sera_common import SENSOR_TYPES, ZONES, is_valid
+﻿from sera_common import SENSOR_TYPES, ZONES, is_valid
 from sim.scenarios import drought
-from sim.sensors import build_fleet
+from sim.sensors import VirtualSensor, build_fleet
 
 
 def test_every_reading_matches_contract():
@@ -33,7 +33,6 @@ def test_every_scenario_runs_without_error():
 def _run(actuators, ticks=10, seed=1):
     import random
 
-    from sim.sensors import VirtualSensor
     random.seed(seed)
     s = VirtualSensor("zone-A", "humidity", 1)
     s.value = 60.0
@@ -55,7 +54,6 @@ def test_faulty_or_off_valve_has_no_effect():
 
 def test_actuators_damp_scenarios():
     from sim.scenarios import heatwave, ph_drift
-    from sim.sensors import build_fleet
 
     def offsets(scn, zone, kind, typ):
         fleet = build_fleet([zone], [typ], 1)
@@ -65,15 +63,16 @@ def test_actuators_damp_scenarios():
         scn(fleet, 100, zone_actuators=acts)
         return free, fleet[0].offset
 
-    for scn, zone, kind, typ in [(drought, "zone-A", "valve", "humidity"),
-                                 (heatwave, "zone-A", "fan", "temperature"),
-                                 (ph_drift, "zone-B", "doser", "ph")]:
+    for scn, zone, kind, typ in [
+        (drought, "zone-A", "valve", "humidity"),
+        (heatwave, "zone-A", "fan", "temperature"),
+        (ph_drift, "zone-B", "doser", "ph"),
+    ]:
         free, damped = offsets(scn, zone, kind, typ)
         assert abs(damped) < abs(free) * 0.5, (scn.__name__, free, damped)
 
 
 def test_fan_cools_and_day_night_changes_temperature():
-    from sim.sensors import VirtualSensor
     s = VirtualSensor("zone-A", "temperature", 1)
     s.value = 23.0
     fan = {"zone-A-fan-01": {"actuatorId": "zone-A-fan-01", "state": "ON", "level": 100}}
