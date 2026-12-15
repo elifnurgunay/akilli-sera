@@ -248,6 +248,7 @@ class PendingCheck:
     before: dict[str, float]
     due: float
     command_id: str
+    started: float = 0.0
 
 
 class Greenhouse:
@@ -287,7 +288,7 @@ class Greenhouse:
         before = checks.baseline(act.kind, agg)
         if self.verify_sec > 0 and act.state == "ON" and before:
             self._pending[act.actuator_id] = PendingCheck(act.actuator_id, act.zone, before,
-                                                          now + self.verify_sec, command_id)
+                                                          now + self.verify_sec, command_id, now)
 
     @staticmethod
     def alert(zone: str, rule_id: str, severity: str, message: str, snapshot: dict | None = None):
@@ -353,6 +354,9 @@ class Greenhouse:
             for act in zone.actuators.values():
                 if act.expire(now):
                     out.append(self.state_msg(act))
+                    chk = self._pending.get(act.actuator_id)
+                    if chk:   # durationSec doldu: etkiye şimdi bak (örn. dozaj 10 sn çalışır, 60 sn beklenmez)
+                        chk.due = min(chk.due, now)
         out += self._verify(now)
         out += self._watch_sensors(now)
         out += self._safe_state()
@@ -395,13 +399,16 @@ class Greenhouse:
                 continue   # bu arada sensörler sustu, karar verilemez
             if seen:
                 act.failed_checks = 0
+                after = {s: agg[s]["avg"] for s in chk.before if s in agg}
+                log.info("doğrulandı: %s beklenen etkiyi gösterdi %s -> %s (%d sn)", aid, chk.before, after,
+                         int(now - chk.started))
                 continue
             act.failed_checks += 1
             after = {s: agg[s]["avg"] for s in chk.before if s in agg}
             out.append(self.alert(
                 chk.zone, "twin-verify", "WARNING",
                 f"{aid} açıldı ama beklenen etki görülmedi: {checks.EFFECTS[act.kind].text} "
-                f"({int(self.verify_sec)} sn, art arda {act.failed_checks}. kez)",
+                f"({int(now - chk.started)} sn, art arda {act.failed_checks}. kez)",
                 {"before": chk.before, "after": after, "commandId": chk.command_id}))
             if self.fault_after and act.failed_checks >= self.fault_after and act.state != "FAULT":
                 act.fail()

@@ -38,7 +38,7 @@ def main() -> None:
     gh = Greenhouse(ZONES,
                     stale_sec=float(os.getenv("TWIN_STALE_SEC", "30")),
                     verify_sec=float(os.getenv("TWIN_VERIFY_SEC", "60")),
-                    fault_after=int(os.getenv("TWIN_FAULT_AFTER", "0")))
+                    fault_after=int(os.getenv("TWIN_FAULT_AFTER", "3")))
     client = make_client("digital-twin")
     lock = threading.Lock()   # MQTT mesajları ayrı thread'de gelir, tick() ana thread'de çalışır
 

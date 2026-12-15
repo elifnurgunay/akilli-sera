@@ -296,3 +296,27 @@ def test_blind_zone_goes_to_safe_state_even_in_manual():
     assert al["severity"] == "INFO"
     (_, st), = gh.on_command(user_cmd)
     assert st["state"] == "ON"
+
+
+def test_short_command_is_verified_when_it_ends():
+    gh, clock = _gh(verify_sec=60)
+    gh.on_telemetry(_tel("ph", 7.4))
+    gh.on_command(_rule_cmd("doser", durationSec=10))             # 10 sn dozaj
+    clock[0] = 5
+    gh.on_telemetry(_tel("ph", 6.6))                              # pH düştü
+    clock[0] = 11
+    out = gh.tick()                                               # kapandı, hemen kontrol edildi
+    assert [m["state"] for t, m in out if "/actuator/" in t] == ["OFF"]
+    assert _alerts(out, "twin-verify") == []
+    clock[0] = 61
+    assert _alerts(gh.tick(), "twin-verify") == []                # sonradan pH geri dönse de alarm yok
+
+
+def test_short_command_without_effect_is_reported_at_end():
+    gh, clock = _gh(verify_sec=60)
+    gh.on_telemetry(_tel("ph", 7.4))
+    gh.on_command(_rule_cmd("doser", durationSec=10))
+    clock[0] = 11
+    gh.on_telemetry(_tel("ph", 7.4))
+    (al,) = _alerts(gh.tick(), "twin-verify")
+    assert "11 sn" in al["message"]
