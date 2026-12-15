@@ -30,7 +30,8 @@ STALE_CHECK_SEC = 5.0                   # bayat sensör taraması en fazla bu s�
 
 
 class RuleEngine:
-    def __init__(self, rules: list[dict], clock=time.monotonic, max_age_sec: float = 30.0) -> None:
+    def __init__(self, rules: list[dict], clock=time.monotonic, max_age_sec: float = 30.0,
+                 stale_alerts: bool = False) -> None:
         self._clock = clock
         self.view = ZoneView(clock=clock, max_age_sec=max_age_sec)
         self._runs: dict[tuple[str, str], RuleRun] = {}
@@ -41,7 +42,11 @@ class RuleEngine:
         self.proc_latency = LatencyStats()
         self.e2e_latency = LatencyStats()
         self._perf = time.perf_counter
-        # Bayat sensör alarmı: zaten bildirilmiş sensörler (tekrar tekrar alarm üretmemek için)
+        # Bayat sensör alarmı: varsayılan KAPALI. Susan sensörü dijital ikiz bildirir (twin-stale) ve
+        # bölgeyi güvenli duruma alır; ikisi birden açık olursa panelde aynı olay için iki uyarı çıkar.
+        # Bayat okumaları kurallarda yok sayma (ZoneView) her zaman açıktır, bu sadece alarm mesajıdır.
+        self.stale_alerts = stale_alerts
+        # zaten bildirilmiş sensörler (tekrar tekrar alarm üretmemek için)
         self._reported_stale: dict[str, set[str]] = {}
         self._last_stale_check: float | None = None
         self.set_rules(rules)
@@ -69,7 +74,8 @@ class RuleEngine:
             out.extend(self._step(rule, zone, values))
         if out:
             self._record_latency(t, out, started)
-        out.extend(self.check_stale())
+        if self.stale_alerts:
+            out.extend(self.check_stale())
         return out
 
     # --- Gecikme ölçümü ----------------------------------------------------------------
