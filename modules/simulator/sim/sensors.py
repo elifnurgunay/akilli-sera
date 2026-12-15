@@ -1,4 +1,4 @@
-"""Sanal sensör modeli."""
+﻿"""Sanal sensör modeli."""
 import math
 import random
 from dataclasses import dataclass, field
@@ -13,6 +13,7 @@ class VirtualSensor:
     index: int
     value: float = field(default=0.0)
     offset: float = 0.0  # senaryoların uyguladığı sapma
+    _fan_ticks: int = field(default=0, init=False, repr=False)
 
     def __post_init__(self):
         lo, hi = NORMAL_RANGES[self.type]
@@ -41,12 +42,28 @@ class VirtualSensor:
             return -wave * min(span * 0.03, 1.5)
         return 0.0
 
+    def _has_active_fan(self, zone_actuators: dict[str, dict] | None) -> bool:
+        if not zone_actuators:
+            return False
+        for act_id, act_state in zone_actuators.items():
+            if str(act_state.get("state", "")).upper() != "ON":
+                continue
+            name = str(act_state.get("actuatorId") or act_id).lower()
+            if "fan" in name or "cool" in name or "ac" in name:
+                return True
+        return False
+
+    def _fan_ramp_factor(self) -> float:
+        """Fan açık kaldıkça etkiyi kademeli olarak 0.25 -> 1.0 bandına çıkarır."""
+        return min(1.0, 0.25 + 0.15 * self._fan_ticks)
+
     def _actuator_delta(self, zone_actuators: dict[str, dict] | None) -> float:
         """Bölgedeki açık (state == 'ON') aktüatörlerin level etkisini hesaplar."""
         if not zone_actuators:
             return 0.0
 
         delta = 0.0
+        ramp = self._fan_ramp_factor()
         for act_id, act_state in zone_actuators.items():
             if str(act_state.get("state", "")).upper() != "ON":
                 continue
@@ -61,18 +78,23 @@ class VirtualSensor:
 
             if self.type == "temperature":
                 if "fan" in name or "cool" in name or "ac" in name:
-                    delta -= 0.45 * factor
+                    delta -= 0.45 * factor * ramp
                 elif "heat" in name or "heater" in name:
                     delta += 0.45 * factor
             elif self.type == "humidity":
                 if "valve" in name or "irr" in name or "humid" in name or "mist" in name:
                     delta += 0.60 * factor
                 elif "fan" in name or "vent" in name:
-                    delta -= 0.20 * factor
+                    delta -= 0.20 * factor * ramp
 
         return delta
 
     def step(self, tick: int = 0, zone_actuators: dict[str, dict] | None = None) -> None:
+        if self._has_active_fan(zone_actuators):
+            self._fan_ticks += 1
+        else:
+            self._fan_ticks = 0
+
         lo, hi = NORMAL_RANGES[self.type]
         noise = (hi - lo) * 0.01
 

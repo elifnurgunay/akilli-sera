@@ -1,4 +1,4 @@
-from sera_common import SENSOR_TYPES, ZONES, is_valid
+﻿from sera_common import SENSOR_TYPES, ZONES, is_valid
 from sim.scenarios import drought
 from sim.sensors import build_fleet
 
@@ -54,7 +54,7 @@ def test_faulty_or_off_valve_has_no_effect():
 
 
 def test_actuators_damp_scenarios():
-    from sim.scenarios import heatwave, ph_drift
+    from sim.scenarios import ph_drift
     from sim.sensors import build_fleet
 
     def offsets(scn, zone, kind, typ):
@@ -66,7 +66,6 @@ def test_actuators_damp_scenarios():
         return free, fleet[0].offset
 
     for scn, zone, kind, typ in [(drought, "zone-A", "valve", "humidity"),
-                                 (heatwave, "zone-A", "fan", "temperature"),
                                  (ph_drift, "zone-B", "doser", "ph")]:
         free, damped = offsets(scn, zone, kind, typ)
         assert abs(damped) < abs(free) * 0.5, (scn.__name__, free, damped)
@@ -91,3 +90,23 @@ def test_dry_run_prints_valid_telemetry(capsys, monkeypatch):
     sim_main.main()
     lines = capsys.readouterr().out.strip().splitlines()
     assert len(lines) == 2 * 4 * 4 and all(is_valid("telemetry", json.loads(x)) for x in lines)
+
+
+def test_fan_cools_gradually():
+    from sim.sensors import VirtualSensor
+    s = VirtualSensor("zone-A", "temperature", 1)
+    fan = {"zone-A-fan-01": {"actuatorId": "zone-A-fan-01", "state": "ON", "level": 100}}
+    first = s._actuator_delta(fan)
+    for t in range(10):
+        s.step(tick=t, zone_actuators=fan)
+    assert s._actuator_delta(fan) < first < 0   # etki zamanla güçleniyor
+
+
+def test_heatwave_has_no_instant_fan_jump():
+    from sim.scenarios import heatwave
+    fleet = build_fleet(["zone-A"], ["temperature"], 1)
+    fan = {"zone-A": {"zone-A-fan-01": {"actuatorId": "zone-A-fan-01", "state": "ON", "level": 100}}}
+    heatwave(fleet, 100, zone_actuators={})
+    free = fleet[0].offset
+    heatwave(fleet, 100, zone_actuators=fan)
+    assert fleet[0].offset == free               # fan açılınca sıcaklık tek adımda düşmez
