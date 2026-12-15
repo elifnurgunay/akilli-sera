@@ -82,15 +82,11 @@ def heatwave(
     """Tüm zone'larda sıcaklık ~+10°C, CO2 hafif artar → fan kuralı (histerezis) tetiklenmeli."""
     ramp = min(tick / 40, 1.0)
 
+    # Fanın soğutması burada anlık uygulanmaz: sensors.py'de her adımda kademeli artar
+    # (anlık sönüm sıcaklığı tek adımda ~5°C düşürüp fanı sürekli aç-kapa yaptırıyordu).
     for s in fleet:
-        fan_factor = _is_actuator_active(
-            zone_actuators, s.zone, ("fan", "cool", "ac", "vent")
-        )
-        # Fan açıldığında sıcaklık sapmasını kademeli aşağı çek
-        temp_damping = 1.0 - (0.65 * fan_factor)
-
         if s.type == "temperature":
-            s.offset = +10 * ramp * temp_damping
+            s.offset = +10 * ramp
         elif s.type == "co2":
             s.offset = +150 * ramp
 
