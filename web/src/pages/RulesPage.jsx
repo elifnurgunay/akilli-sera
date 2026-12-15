@@ -74,7 +74,7 @@ function fromForm(f) {
   const rule = {
     id: f.id, description: f.description, enabled: f.enabled, zone: f.zone,
     priority: Number(f.priority), cooldownSec: Number(f.cooldownSec),
-    when: conds.length === 1 ? conds[0] : { [f.join]: conds }, then,
+    when: conds.length === 1 ? conds[0] : { [f.join]: conds }, then, // NOSONAR: kural formatındaki "then" alanı (koşul → eylem), Promise değil
   }
   if (Number(f.forSec) > 0) rule.forSec = Number(f.forSec)
   if (f.useRelease) {
@@ -88,7 +88,7 @@ const NEW_RULE = {
   id: 'yeni-kural', description: 'Sıcaklık 3 dk boyunca 32°C üstündeyse fanı aç, 29°C altına inince kapat',
   enabled: true, zone: '*', priority: 50, cooldownSec: 60, forSec: 180,
   when: { sensor: 'temperature', op: '>', value: 32 }, release: { sensor: 'temperature', op: '<', value: 29 },
-  then: [{ command: { actuator: 'fan', action: 'SET', level: 80 } }, { alert: { severity: 'WARNING', message: 'Sıcaklık yüksek' } }],
+  then: [{ command: { actuator: 'fan', action: 'SET', level: 80 } }, { alert: { severity: 'WARNING', message: 'Sıcaklık yüksek' } }], // NOSONAR: kural formatındaki alan, Promise değil
   onRelease: [{ command: { actuator: 'fan', action: 'OFF' } }],
 }
 
@@ -121,7 +121,7 @@ export default function RulesPage() {
     const pick = rs.find((r) => r.id === selectId) || (!selectId && rs[0])
     if (pick) open(pick, pick.id)
   }).catch((e) => setError(e.message))
-  useEffect(() => { load() }, [])
+  useEffect(() => { void load() }, [])
 
   const f = sel?.form
   const setF = (patch) => setSel((s) => ({ ...s, form: { ...s.form, ...patch } }))
@@ -154,7 +154,7 @@ export default function RulesPage() {
   }
   const remove = async () => {
     if (!window.confirm(`"${sel.original}" kuralı silinsin mi? Bu işlem geri alınamaz.`)) return
-    try { await api(`/api/rules/${sel.original}`, { method: 'DELETE' }); setSel(null); load() } catch (e) { setError(e.message) }
+    try { await api(`/api/rules/${sel.original}`, { method: 'DELETE' }); setSel(null); await load() } catch (e) { setError(e.message) }
   }
 
   return (

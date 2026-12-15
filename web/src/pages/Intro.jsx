@@ -7,7 +7,7 @@ const DURATION_MS = 5000
 const clamp = (x) => (x < 0 ? 0 : x > 1 ? 1 : x)
 const ease = (x) => { const c = clamp(x); return c * c * (3 - 2 * c) }
 const mix = (c1, c2, f) => {
-  const h = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))
+  const h = (c) => [1, 3, 5].map((i) => Number.parseInt(c.slice(i, i + 2), 16))
   const A = h(c1), B = h(c2)
   return `rgb(${A.map((x, i) => Math.round(x + (B[i] - x) * f)).join(',')})`
 }
