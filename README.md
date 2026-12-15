@@ -35,13 +35,22 @@ bir web panelinden canlı izler, kuralları düzenler, cihazları elle kontrol e
 ## Hızlı Başlangıç
 
 ```bash
-python tools/make_env.py        # .env oluşturur; şifreleri rastgele üretir (.env git'e girmez)
-docker compose up --build       # her şey: broker + db + 4 modül + api + web
+python tools/make_env.py        # .env oluşturur / eksik şifreleri ekler (.env git'e girmez)
+docker compose up -d            # her şey: broker + db + 4 modül + api + web
+docker compose stop             # işiniz bitince kapatın (servisler kendiliğinden başlamaz)
 ```
+- Kendi yazdığımız servisler `pull_policy: build` ile tanımlı: `docker compose up` her açılışta kodu kontrol eder,
+  değiştiyse yeniden derler. `git pull` sonrası ayrıca `--build` yazmanız gerekmez.
+- `git pull` sonrası compose "… .env içinde tanımlı olmalı" derse `python tools/make_env.py` çalıştırın
+  (mevcut şifrelere dokunmaz, sadece eksikleri ekler).
+- Windows'ta 5432 portu için "access permissions" hatası alırsanız `.env`'e `DB_HOST_PORT=15432` ekleyin.
 - **Dashboard:** http://localhost:8080 → kullanıcı adı `admin`, şifre `.env` içindeki `ADMIN_PASSWORD`
 - **API dokümanı (OpenAPI):** http://localhost:8000/docs
 - **Grafana (opsiyonel):** `docker compose --profile grafana up` → http://localhost:3000
 - `init.sql` değişirse veritabanını sıfırlayın: `docker compose down -v`
+- Docker imajları bağımlılıkları `modules/*/requirements.lock` dosyalarından kurar (sabit sürüm + hash doğrulaması).
+  `requirements.txt`'ye ya da `common/pyproject.toml`'a paket ekleyen kişi `pip install uv` ve `make lock`
+  çalıştırıp kilit dosyalarını da commit'lemeli, yoksa yeni paket imaja girmez.
 
 Geliştirirken (Docker'sız testler):
 ```bash
@@ -64,7 +73,7 @@ python tools/mqtt_tail.py                       # akan mesajları izle (✓ şem
 
 ### 1. Dikey dilimler
 Her kişi kendi modülünü **uçtan uca** sahiplenir: arka uç + API router'ı + dashboard sayfası.
-Ayrıntı: [`docs/ROLLER.md`](docs/ROLLER.md) ve [`.github/CODEOWNERS`](.github/CODEOWNERS).
+Ayrıntı: [`docs/ROLLER.md`](docs/ROLLER.md). Her PR repo sahibinin onayıyla merge edilir ([`.github/CODEOWNERS`](.github/CODEOWNERS)).
 
 | Kişi | Arka uç | API | Dashboard |
 |---|---|---|---|

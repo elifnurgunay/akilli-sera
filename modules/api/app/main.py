@@ -7,9 +7,9 @@ Bu katman iş kuralı içermez: kurallar kural motorunda, cihaz mantığı dijit
 API sadece (1) MQTT'ye sözleşmeye uygun mesaj yayınlar, (2) veritabanından okur. Bu yüzden
 her router'ın sahibi o verinin sahibi olan modüldür (bkz. docs/ROLLER.md).
 """
+import asyncio
 import json
 import logging
-import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -66,15 +66,17 @@ def create_app(settings: Settings | None = None, repos: Repos | None = None, bus
                         break
                     except Exception as e:  # noqa: BLE001
                         log.warning("DB bekleniyor (%s) deneme %d", e, attempt + 1)
-                        time.sleep(2)
+                        await asyncio.sleep(2)   # time.sleep tüm sunucuyu kilitlerdi
             seed_rules(repos.rules, settings.seed_rules_dir)
             bus.start()
             rules.publish_rule_set(bus, repos.rules.list())   # kural motoru güncel seti alsın
-        yield
-        if start_background:
-            bus.stop()
-            if pool is not None:
-                pool.close()
+        try:
+            yield
+        finally:   # uygulama hata ile kapansa da MQTT ve DB bağlantıları kapatılır
+            if start_background:
+                bus.stop()
+                if pool is not None:
+                    pool.close()
 
     app = FastAPI(title="Akıllı Sera API", version="1.0", lifespan=lifespan)
     app.state.settings, app.state.repos, app.state.bus = settings, repos, bus

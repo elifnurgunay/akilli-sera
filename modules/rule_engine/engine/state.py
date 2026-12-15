@@ -32,6 +32,10 @@ class ZoneView:
                 out[type_] = round(sum(fresh) / len(fresh), 2)
         return out
 
+    def zones(self) -> list[str]:
+        """Şimdiye kadar telemetri gelmiş zone'lar."""
+        return sorted(self._latest)
+
     def stale_sensors(self, zone: str) -> list[str]:
         """max_age_sec boyunca veri göndermeyen sensörler (dashboard/alarm için kullanılabilir)."""
         now = self._clock()
