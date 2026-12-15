@@ -55,6 +55,7 @@ services:
 
   simulator:            # Modül 1
     build: { context: ., dockerfile: modules/simulator/Dockerfile }
+    pull_policy: build   # her `up`ta kodu kontrol eder; değiştiyse yeniden derler (önbellek sayesinde hızlı)
     environment:
       <<: *mqtt
       MQTT_USERNAME: simulator
@@ -67,6 +68,7 @@ services:
 
   rule-engine:          # Modül 2
     build: { context: ., dockerfile: modules/rule_engine/Dockerfile }
+    pull_policy: build   # her `up`ta kodu kontrol eder; değiştiyse yeniden derler (önbellek sayesinde hızlı)
     environment:
       <<: *mqtt
       MQTT_USERNAME: rule-engine
@@ -78,6 +80,7 @@ services:
 
   digital-twin:         # Modül 3
     build: { context: ., dockerfile: modules/digital_twin/Dockerfile }
+    pull_policy: build   # her `up`ta kodu kontrol eder; değiştiyse yeniden derler (önbellek sayesinde hızlı)
     environment:
       <<: *mqtt
       MQTT_USERNAME: digital-twin
@@ -88,6 +91,7 @@ services:
 
   storage:              # Modül 4
     build: { context: ., dockerfile: modules/storage/Dockerfile }
+    pull_policy: build   # her `up`ta kodu kontrol eder; değiştiyse yeniden derler (önbellek sayesinde hızlı)
     environment:
       <<: *mqtt
       MQTT_USERNAME: storage
@@ -100,6 +104,7 @@ services:
 
   api:                  # Ortak REST + WebSocket katmanı (router'lar modül sahiplerine ait)
     build: { context: ., dockerfile: modules/api/Dockerfile }
+    pull_policy: build   # her `up`ta kodu kontrol eder; değiştiyse yeniden derler (önbellek sayesinde hızlı)
     environment:
       <<: *mqtt
       MQTT_USERNAME: api
@@ -119,6 +124,7 @@ services:
 
   web:                  # React dashboard (nginx ile servis edilir, /api isteklerini api'ye iletir)
     build: { context: ./web }
+    pull_policy: build   # her `up`ta kodu kontrol eder; değiştiyse yeniden derler (önbellek sayesinde hızlı)
     ports: ["8080:80"]                                      # http://localhost:8080 (ağa açık)
     depends_on: [api]
     <<: *restart
