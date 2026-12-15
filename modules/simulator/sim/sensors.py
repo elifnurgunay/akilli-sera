@@ -54,7 +54,7 @@ class VirtualSensor:
         return False
 
     def _fan_ramp_factor(self) -> float:
-        """Fan açık kaldıkça soğutma etkisini 0.25'ten 1.0'a kademeli artırır."""
+        """Fan açık kaldıkça etkiyi kademeli olarak 0.25 -> 1.0 bandına çıkarır."""
         return min(1.0, 0.25 + 0.15 * self._fan_ticks)
 
     def _actuator_delta(self, zone_actuators: dict[str, dict] | None) -> float:
@@ -116,7 +116,3 @@ class VirtualSensor:
             "ts": now_iso(),
             "quality": "ok",
         }
-
-
-def build_fleet(zones: list[str], types: list[str], per_type: int) -> list[VirtualSensor]:
-    return [VirtualSensor(z, t, i) for z in zones for t in types for i in range(1, per_type + 1)]
