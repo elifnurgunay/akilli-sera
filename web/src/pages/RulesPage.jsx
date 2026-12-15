@@ -1,7 +1,7 @@
 // Kural yönetimi: liste + form tabanlı editör + JSON görünümü (Sahibi: Modül 2)
 // Kaydedilen kural API'de JSON Schema ile doğrulanır; hata mesajı aynen gösterilir.
 // Form; tek/çoklu basit koşul (TÜMÜ/HERHANGİ BİRİ), bir komut, bir uyarı ve histerezis bırakma koşulunu destekler.
-// Bunun dışındaki kurallar (iç içe koşul, birden çok komut) JSON görünümünde düzenlenir.
+// Bunun dışındaki kurallar (iç içe koşul, birden çok komut, zaman penceresi) JSON görünümünde düzenlenir.
 import { useEffect, useMemo, useState } from 'react'
 import { ACTUATORS, api, SENSORS, ZONES } from '../api.js'
 import { IconClose, IconPlus } from '../components/Icons.jsx'
@@ -9,6 +9,7 @@ import { IconClose, IconPlus } from '../components/Icons.jsx'
 const OPS = { '>': '>', '<': '<', '>=': '≥', '<=': '≤', '==': '=', '!=': '≠' }
 const ACTIONS = { SET: 'Seviye ayarla', ON: 'Aç', OFF: 'Kapat' }
 const SEVERITIES = { '': 'Uyarı yok', INFO: 'INFO', WARNING: 'WARNING', CRITICAL: 'CRITICAL' }
+const AGGS = { avg: 'ort.', min: 'en düşük', max: 'en yüksek' }   // zaman penceresi özeti
 const sensorLabel = (s) => SENSORS[s]?.label || s
 const unit = (s) => (SENSORS[s]?.unit ? ` ${SENSORS[s].unit}` : '')
 
@@ -17,7 +18,8 @@ function describe(c) {
   if (c.all) return c.all.map(describe).join(' VE ')
   if (c.any) return c.any.map(describe).join(' VEYA ')
   if (c.not) return `DEĞİL (${describe(c.not)})`
-  return `${sensorLabel(c.sensor)} ${OPS[c.op] || c.op} ${c.value}${unit(c.sensor)}`
+  const win = c.window ? ` (son ${c.window.sec} sn ${AGGS[c.window.agg || 'avg']})` : ''
+  return `${sensorLabel(c.sensor)}${win} ${OPS[c.op] || c.op} ${c.value}${unit(c.sensor)}`
 }
 function cmdText(a) {
   const c = a?.command
@@ -31,7 +33,8 @@ function summary(r) {
   return `${describe(r.when)}${r.forSec ? ` (${r.forSec} sn boyunca)` : ''} → ${cmdText(cmd) || 'uyarı'}${r.release ? ` · ${describe(r.release)} olunca bırak` : ''}`
 }
 
-const isSimple = (c) => c && 'sensor' in c && 'op' in c && 'value' in c
+// Zaman pencereli koşul (window) formda yok: form kaydederken alanı düşürmesin diye JSON görünümünde açılır
+const isSimple = (c) => c && 'sensor' in c && 'op' in c && 'value' in c && !c.window
 const blankCond = () => ({ sensor: 'temperature', op: '>', value: 30 })
 const blankCmd = () => ({ actuator: 'fan', action: 'ON', level: 80, durationSec: '' })
 

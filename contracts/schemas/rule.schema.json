@@ -128,6 +128,29 @@
             },
             "value": {
               "type": "number"
+            },
+            "window": {
+              "type": "object",
+              "description": "Zaman penceresi: anlık değer yerine son `sec` saniyedeki ortalama/en küçük/en büyük değer karşılaştırılır. Örn. {\"sec\": 60, \"agg\": \"avg\"} = son 60 sn ortalaması. Pencere dolmadan (yeterli geçmiş yoksa) koşul sağlanmamış sayılır.",
+              "required": [
+                "sec"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "sec": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 3600
+                },
+                "agg": {
+                  "enum": [
+                    "avg",
+                    "min",
+                    "max"
+                  ],
+                  "default": "avg"
+                }
+              }
             }
           }
         }

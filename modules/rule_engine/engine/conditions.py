@@ -13,15 +13,36 @@ JSON'daki koşul:                       Kurulan nesne ağacı:
 - parse(): JSON sözlüğünü ağaca çeviren ayrıştırıcı. compile_condition() sonucu önbelleğe alır;
   böylece saniyede yüzlerce telemetride aynı koşul tekrar tekrar ayrıştırılmaz.
 
-Yeni bir operatör (örn. "son 60 sn ortalaması") eklemek = yeni bir Condition sınıfı + parse'a bir satır.
+Zaman penceresi: karşılaştırma {"window": {"sec": 60, "agg": "avg"}} taşıyabilir. O zaman anlık değer
+yerine "son 60 sn ortalaması" karşılaştırılır. Pencere değerlerini motor hesaplar ve values sözlüğüne
+"temperature:avg60" gibi bir anahtarla koyar (window_key); koşul sadece o anahtarı okur, saf kalır.
+Hangi pencerelerin hesaplanacağını ağacın kendisi söyler: kosul.windows() (Composite: çocukların birleşimi).
 """
 import operator
 from abc import ABC, abstractmethod
+from typing import NamedTuple
 
 OPS = {
     "<": operator.lt, "<=": operator.le, ">": operator.gt,
     ">=": operator.ge, "==": operator.eq, "!=": operator.ne,
 }
+AGG_TEXT = {"avg": "ort.", "min": "en düşük", "max": "en yüksek"}
+
+
+class Window(NamedTuple):
+    """Bir koşulun ihtiyaç duyduğu pencere: hangi sensör, kaç saniye, nasıl özetlenecek."""
+    sensor: str
+    sec: int
+    agg: str = "avg"
+
+    @property
+    def key(self) -> str:
+        return window_key(self.sensor, self.sec, self.agg)
+
+
+def window_key(sensor: str, sec: int, agg: str = "avg") -> str:
+    """values sözlüğündeki pencere anahtarı: ("temperature", 60, "avg") -> "temperature:avg60"."""
+    return f"{sensor}:{agg}{sec}"
 
 
 class Condition(ABC):
@@ -35,27 +56,41 @@ class Condition(ABC):
     def explain(self, values: dict[str, float]) -> str:
         """Komut/alarm 'reason' alanı için okunabilir açıklama."""
 
+    def windows(self) -> set[Window]:
+        """Bu koşulun (ve alt koşullarının) ihtiyaç duyduğu zaman pencereleri."""
+        return set()
+
 
 class Comparison(Condition):
-    """Yaprak: tek bir sensör karşılaştırması, örn. temperature > 32."""
+    """Yaprak: tek bir sensör karşılaştırması, örn. temperature > 32
+    veya pencereli: son 60 sn ortalaması temperature > 32."""
 
-    def __init__(self, sensor: str, op: str, value: float) -> None:
+    def __init__(self, sensor: str, op: str, value: float, window: dict | None = None) -> None:
         if op not in OPS:
             raise ValueError(f"Bilinmeyen operatör: {op}")
         self.sensor, self.op, self.value = sensor, op, value
         self._fn = OPS[op]            # Strategy: operatör tablodan seçilir
+        self.window = Window(sensor, window["sec"], window.get("agg", "avg")) if window else None
+        self._key = self.window.key if self.window else sensor   # values'tan okunacak anahtar
 
     def evaluate(self, values):
-        v = values.get(self.sensor)
-        if v is None:                 # gerekli sensör değeri yok -> güvenli varsayılan: False
+        v = values.get(self._key)
+        if v is None:                 # değer yok (veya pencere dolmadı) -> güvenli varsayılan: False
             return False
         return self._fn(v, self.value)
 
     def explain(self, values):
-        return f"{self.sensor}={values.get(self.sensor)} {self.op} {self.value}"
+        name = self.sensor
+        if self.window:
+            name += f"(son {self.window.sec} sn {AGG_TEXT[self.window.agg]})"
+        return f"{name}={values.get(self._key)} {self.op} {self.value}"
+
+    def windows(self):
+        return {self.window} if self.window else set()
 
     def __repr__(self) -> str:
-        return f"Comparison({self.sensor} {self.op} {self.value})"
+        w = f" [{self.window.agg} {self.window.sec}s]" if self.window else ""
+        return f"Comparison({self.sensor}{w} {self.op} {self.value})"
 
 
 class AndCondition(Condition):
@@ -69,6 +104,9 @@ class AndCondition(Condition):
 
     def explain(self, values):
         return " AND ".join(c.explain(values) for c in self.children)
+
+    def windows(self):
+        return set().union(*(c.windows() for c in self.children))
 
     def __repr__(self) -> str:
         return f"AndCondition({self.children})"
@@ -86,6 +124,9 @@ class OrCondition(Condition):
     def explain(self, values):
         return "(" + " OR ".join(c.explain(values) for c in self.children) + ")"
 
+    def windows(self):
+        return set().union(*(c.windows() for c in self.children))
+
     def __repr__(self) -> str:
         return f"OrCondition({self.children})"
 
@@ -102,6 +143,9 @@ class NotCondition(Condition):
     def explain(self, values):
         return "NOT (" + self.child.explain(values) + ")"
 
+    def windows(self):
+        return self.child.windows()
+
     def __repr__(self) -> str:
         return f"NotCondition({self.child!r})"
 
@@ -114,7 +158,7 @@ def parse(cond: dict) -> Condition:
         return OrCondition([parse(c) for c in cond["any"]])
     if "not" in cond:
         return NotCondition(parse(cond["not"]))
-    return Comparison(cond["sensor"], cond["op"], cond["value"])
+    return Comparison(cond["sensor"], cond["op"], cond["value"], cond.get("window"))
 
 
 # id(sözlük) -> (sözlük, ağaç). Sözlüğün kendisi de tutulur: böylece bellekte kalır, id'si başka

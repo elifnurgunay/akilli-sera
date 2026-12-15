@@ -21,6 +21,7 @@ import uuid
 
 from sera_common import now_iso, topics
 
+from .conditions import Window, compile_condition
 from .evaluator import explain
 from .metrics import LatencyStats, latency_ms
 from .rule_states import FIRE, RELEASE, RuleRun
@@ -64,6 +65,13 @@ class RuleEngine:
         self.rules = sorted((r for r in rules if r.get("enabled", True)),
                             key=lambda r: r.get("priority", 100))
         ids = {r["id"] for r in self.rules}
+        # Zaman penceresi: aktif kuralların ihtiyaç duyduğu pencereler (Composite: ağacın kendisi söyler)
+        self._windows: set[Window] = set()
+        for r in self.rules:
+            for key in ("when", "release"):
+                if key in r:
+                    self._windows |= compile_condition(r[key]).windows()
+        self._window_sensors = {w.sensor for w in self._windows}
         self._runs = {k: v for k, v in self._runs.items() if k[0] in ids}
         for claims in self._claims.values():
             for rid in [r for r in claims if r not in ids]:
@@ -74,7 +82,13 @@ class RuleEngine:
         started = self._perf()
         self.view.update(t)
         zone = t["zone"]
+        if t["type"] in self._window_sensors:      # geçmiş sadece pencereli kural varsa tutulur
+            self.view.record(zone, t["type"])
         values = self.view.values(zone)
+        for w in self._windows:                    # örn. values["temperature:avg60"] = 33.1
+            v = self.view.window(zone, w.sensor, w.sec, w.agg)
+            if v is not None:
+                values[w.key] = v
         out: list[tuple[str, dict]] = []
         for rule in self.rules:
             if rule["zone"] not in ("*", zone):
