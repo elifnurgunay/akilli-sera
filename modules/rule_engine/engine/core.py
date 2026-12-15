@@ -20,11 +20,14 @@ from dataclasses import dataclass
 from sera_common import now_iso, topics
 
 from .evaluator import evaluate, explain
+from .metrics import LatencyStats, latency_ms
 from .state import ZoneView
 
 log = logging.getLogger("rule-engine.core")
 
 IDLE, PENDING, ACTIVE = "IDLE", "PENDING", "ACTIVE"
+STALE_RULE_ID = "system-stale-sensor"   # bayat sensör alarmlarının ruleId'si (gerçek bir kural değil)
+STALE_CHECK_SEC = 5.0                   # bayat sensör taraması en fazla bu sıklıkta yapılır
 
 
 @dataclass
@@ -42,6 +45,13 @@ class RuleEngine:
         # actuatorId -> {ruleId: priority}  (o aktüatörü şu an isteyen AKTİF kurallar)
         self._claims: dict[str, dict[str, int]] = {}
         self.suppressed = 0           # öncelik nedeniyle bastırılan komut sayısı
+        # Gecikme ölçümü (bkz. metrics.py): motorun işlem süresi ve sensör -> komut uçtan uca süre
+        self.proc_latency = LatencyStats()
+        self.e2e_latency = LatencyStats()
+        self._perf = time.perf_counter
+        # Bayat sensör alarmı: zaten bildirilmiş sensörler (tekrar tekrar alarm üretmemek için)
+        self._reported_stale: dict[str, set[str]] = {}
+        self._last_stale_check: float | None = None
         self.set_rules(rules)
 
     # --- Observer: kural seti değişince (sera/config/rules) çağrılır --------------
@@ -56,6 +66,7 @@ class RuleEngine:
 
     # --- Ana akış ------------------------------------------------------------------
     def on_telemetry(self, t: dict) -> list[tuple[str, dict]]:
+        started = self._perf()
         self.view.update(t)
         zone = t["zone"]
         values = self.view.values(zone)
@@ -64,7 +75,49 @@ class RuleEngine:
             if rule["zone"] not in ("*", zone):
                 continue
             out.extend(self._step(rule, zone, values))
+        if out:
+            self._record_latency(t, out, started)
+        out.extend(self.check_stale())
         return out
+
+    # --- Gecikme ölçümü ----------------------------------------------------------------
+    def _record_latency(self, t: dict, out: list[tuple[str, dict]], started: float) -> None:
+        self.proc_latency.record((self._perf() - started) * 1000)
+        try:
+            self.e2e_latency.record(latency_ms(t["ts"], out[0][1]["ts"]))
+        except (KeyError, ValueError):  # ts yok / bozuk: uçtan uca ölçülemez, işlem süresi yine kayıtlı
+            pass
+
+    # --- Bayat sensör alarmı -------------------------------------------------------------
+    def check_stale(self) -> list[tuple[str, dict]]:
+        """max_age_sec boyunca veri göndermeyen sensörler için zone başına bir INFO alarmı.
+        Aynı sensör tekrar veri gönderene kadar ikinci kez bildirilmez. Tarama en fazla
+        STALE_CHECK_SEC'te bir yapılır (saniyede yüzlerce telemetri gelir)."""
+        now = self._clock()
+        if self._last_stale_check is not None and now - self._last_stale_check < STALE_CHECK_SEC:
+            return []
+        self._last_stale_check = now
+        msgs = []
+        for zone in self.view.zones():
+            stale = set(self.view.stale_sensors(zone))
+            reported = self._reported_stale.setdefault(zone, set())
+            reported &= stale                  # yeniden veri gönderenler listeden çıkar
+            new = sorted(stale - reported)
+            if not new:
+                continue
+            reported.update(new)
+            msgs.append((topics.alert(zone), {
+                "schemaVersion": 1,
+                "alertId": str(uuid.uuid4()),
+                "zone": zone,
+                "ruleId": STALE_RULE_ID,
+                "severity": "INFO",
+                "message": (f"{len(new)} sensörden {self.view.max_age_sec:.0f} sn'dir veri gelmiyor: "
+                            + ", ".join(new)),
+                "snapshot": self.view.values(zone),
+                "ts": now_iso(),
+            }))
+        return msgs
 
     def _step(self, rule: dict, zone: str, values: dict) -> list[tuple[str, dict]]:
         run = self._runs.setdefault((rule["id"], zone), RuleRun())
