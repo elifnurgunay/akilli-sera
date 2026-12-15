@@ -1,4 +1,5 @@
 """Sanal sensör modeli."""
+import math
 import random
 from dataclasses import dataclass, field
 
@@ -25,11 +26,61 @@ class VirtualSensor:
     def topic(self) -> str:
         return topics.telemetry(self.zone, self.type, self.sensor_id)
 
-    def step(self) -> None:
-        # TODO(simulator): random walk + gün/gece döngüsü + aktüatör etkisi
+    def _day_night_delta(self, tick: int) -> float:
+        """24 adımlık döngüde gündüz/gece kaynaklı yumuşak değişim."""
+        lo, hi = NORMAL_RANGES[self.type]
+        span = hi - lo
+        # tick=6 civarı tepe (gündüz ortası), tick=18 civarı dip (gece yarısı)
+        phase = 2.0 * math.pi * ((tick - 6) % 24) / 24.0
+        wave = math.sin(phase)
+
+        if self.type == "temperature":
+            return wave * min(span * 0.04, 1.2)
+        if self.type == "humidity":
+            # Sıcaklık artarken bağıl nem hafif düşer, gece hafif artar
+            return -wave * min(span * 0.03, 1.5)
+        return 0.0
+
+    def _actuator_delta(self, zone_actuators: dict[str, dict] | None) -> float:
+        """Bölgedeki açık (state == 'ON') aktüatörlerin level etkisini hesaplar."""
+        if not zone_actuators:
+            return 0.0
+
+        delta = 0.0
+        for act_id, act_state in zone_actuators.items():
+            if str(act_state.get("state", "")).upper() != "ON":
+                continue
+
+            raw_level = act_state.get("level", 100)
+            try:
+                factor = max(0.0, min(float(raw_level), 100.0)) / 100.0
+            except (TypeError, ValueError):
+                factor = 1.0
+
+            name = str(act_state.get("actuatorId") or act_id).lower()
+
+            if self.type == "temperature":
+                if "fan" in name or "cool" in name or "ac" in name:
+                    delta -= 0.45 * factor
+                elif "heat" in name or "heater" in name:
+                    delta += 0.45 * factor
+            elif self.type == "humidity":
+                if "valve" in name or "irr" in name or "humid" in name or "mist" in name:
+                    delta += 0.60 * factor
+                elif "fan" in name or "vent" in name:
+                    delta -= 0.20 * factor
+
+        return delta
+
+    def step(self, tick: int = 0, zone_actuators: dict[str, dict] | None = None) -> None:
         lo, hi = NORMAL_RANGES[self.type]
         noise = (hi - lo) * 0.01
-        self.value += random.uniform(-noise, noise)
+
+        self.value += (
+            random.uniform(-noise, noise)
+            + self._day_night_delta(tick)
+            + self._actuator_delta(zone_actuators)
+        )
         self.value = min(max(self.value, lo), hi)
 
     def read(self) -> dict:

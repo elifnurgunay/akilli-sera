@@ -4,6 +4,7 @@
 
 user simulator
 topic write sera/telemetry/#
+topic read sera/actuator/#
 
 user rule-engine
 topic read sera/telemetry/#
