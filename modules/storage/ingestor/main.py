@@ -11,7 +11,7 @@ from .mapping import insert_sql, to_row
 log = logging.getLogger("storage")
 
 SUBSCRIPTIONS = [
-    (topics.TELEMETRY_ALL, 0),
+    (topics.TELEMETRY_ALL, 1),   # QoS 1: kalıcı oturumda broker bizim için saklasın
     (topics.COMMAND_ALL, 1),
     (topics.ACTUATOR_STATE_ALL, 1),
     (topics.ALERT_ALL, 1),
@@ -42,18 +42,23 @@ def main() -> None:
 
     from sera_common.mqtt import connect, make_client, subscribe_json
 
+    from .spool import Spool
     from .writer import TelemetryWriter
 
     dsn = os.environ["DB_DSN"]  # şifre koda yazılmaz: .env -> docker-compose -> DB_DSN
+    spool = Spool(os.getenv("STORAGE_SPOOL_PATH", "/app/spool/spool.db"),
+                  max_rows=int(os.getenv("STORAGE_SPOOL_MAX_ROWS", "5000000")))
     writer = TelemetryWriter(
-        connect=lambda: psycopg.connect(dsn, autocommit=True),
+        connect=lambda: psycopg.connect(dsn, autocommit=True, connect_timeout=5),
+        spool=spool,
         batch_size=int(os.getenv("STORAGE_BATCH_SIZE", "500")),
         flush_sec=float(os.getenv("STORAGE_FLUSH_SEC", "1.0")),
         max_queue=int(os.getenv("STORAGE_MAX_QUEUE", "50000")),
     )
     writer.start()
 
-    client = make_client("storage")
+    # Kalıcı oturum: ingestor kapalıyken gelen mesajları broker saklar, açılınca teslim eder
+    client = make_client("storage", persistent=True)
 
     def handle(topic: str, m: dict) -> None:
         mapped = to_row(topic, m)
@@ -71,6 +76,7 @@ def main() -> None:
         client.disconnect()
     finally:
         writer.stop()
+        spool.close()
 
 
 if __name__ == "__main__":

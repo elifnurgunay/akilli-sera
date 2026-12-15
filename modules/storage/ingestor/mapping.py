@@ -27,6 +27,8 @@ def to_row(topic: str, m: dict) -> tuple[str, dict] | None:
 
 
 def insert_sql(table: str, row: dict) -> str:
+    """Idempotent INSERT: aynı satır ikinci kez gelirse (MQTT tekrar teslimi, disk tamponundan
+    yeniden aktarım) benzersiz indeks sayesinde sessizce yok sayılır. İndeksler: init.sql."""
     cols = ", ".join(row)
     vals = ", ".join(f"%({c})s" for c in row)
-    return f"INSERT INTO {table} ({cols}) VALUES ({vals})"
+    return f"INSERT INTO {table} ({cols}) VALUES ({vals}) ON CONFLICT DO NOTHING"

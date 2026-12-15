@@ -12,5 +12,6 @@ WORKDIR /app/module
 ENV SERA_CONTRACTS_DIR=/app/contracts PYTHONPATH=/app/common PYTHONUNBUFFERED=1
 # Servis root olarak değil, yetkisiz bir kullanıcıyla çalışır
 RUN useradd --system --uid 10001 --no-create-home sera
+RUN mkdir -p /app/spool && chown sera:sera /app/spool
 USER sera
 CMD ["python", "-m", "ingestor.main"]

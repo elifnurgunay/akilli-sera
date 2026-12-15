@@ -1,17 +1,18 @@
 """Geçmiş grafikleri ve rapor sorguları — Batch/Serving Layer okuma modeli. (Sahibi: Modül 4)
 
-CQRS (hafif): yazma yolu ingestor, okuma yolu bu sınıf. Uzun aralıklar ham tablodan değil
-hazır saatlik özetten (telemetry_hourly) okunur.
+CQRS (hafif): yazma yolu ingestor, okuma yolu bu sınıf. Grafikler ve CSV ham tablodan değil
+hazır özetlerden okunur (Adım 3.4): 24 saat ve CSV -> telemetry_10m, 7/30 gün -> telemetry_hourly.
 """
 from datetime import datetime
 
 from ..db import plain
 
-# Aralık -> (kaynak, kova büyüklüğü). Kullanıcı girdisi SQL'e doğrudan girmesin diye beyaz liste.
+# Aralık -> (özet tablo, kova büyüklüğü, süre). Kullanıcı girdisi SQL'e doğrudan girmesin diye beyaz liste;
+# tablo adı da yalnızca buradan gelir.
 RANGES = {
-    "24h": ("raw", "10 minutes", "24 hours"),
-    "7d": ("hourly", "1 hour", "7 days"),
-    "30d": ("hourly", "6 hours", "30 days"),
+    "24h": ("telemetry_10m", "10 minutes", "24 hours"),
+    "7d": ("telemetry_hourly", "1 hour", "7 days"),
+    "30d": ("telemetry_hourly", "6 hours", "30 days"),
 }
 
 
@@ -20,29 +21,23 @@ class HistoryRepository:
         self.pool = pool
 
     def series(self, zone: str, type_: str, range_: str) -> list[dict]:
-        source, bucket, span = RANGES[range_]
-        if source == "raw":
-            sql = """SELECT time_bucket(%(bucket)s::interval, ts) AS ts,
-                            avg(value) AS avg, min(value) AS min, max(value) AS max
-                     FROM telemetry
-                     WHERE zone = %(zone)s AND type = %(type)s AND ts > now() - %(span)s::interval
-                     GROUP BY 1 ORDER BY 1"""
-        else:
-            sql = """SELECT time_bucket(%(bucket)s::interval, bucket) AS ts,
-                            avg(avg_value) AS avg, min(min_value) AS min, max(max_value) AS max
-                     FROM telemetry_hourly
-                     WHERE zone = %(zone)s AND type = %(type)s AND bucket > now() - %(span)s::interval
-                     GROUP BY 1 ORDER BY 1"""
+        table, bucket, span = RANGES[range_]
+        sql = f"""SELECT time_bucket(%(bucket)s::interval, bucket) AS ts,
+                         avg(avg_value) AS avg, min(min_value) AS min, max(max_value) AS max
+                  FROM {table}
+                  WHERE zone = %(zone)s AND type = %(type)s AND bucket > now() - %(span)s::interval
+                  GROUP BY 1 ORDER BY 1"""
         with self.pool.connection() as c:
             return c.execute(sql, {"bucket": bucket, "span": span, "zone": zone, "type": type_}).fetchall()
 
     def csv_rows(self, zone: str | None, start: datetime, end: datetime) -> list[dict]:
-        sql = """SELECT time_bucket('10 minutes', ts) AS ts, zone, type,
-                        round(avg(value)::numeric, 2) AS avg, round(min(value)::numeric, 2) AS min,
-                        round(max(value)::numeric, 2) AS max, count(*) AS n
-                 FROM telemetry
-                 WHERE ts >= %(start)s AND ts < %(end)s AND (%(zone)s::text IS NULL OR zone = %(zone)s)
-                 GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"""
+        # telemetry_10m zaten 10 dakikalık kovalarda; yeniden gruplamaya gerek yok.
+        sql = """SELECT bucket AS ts, zone, type,
+                        round(avg_value::numeric, 2) AS avg, round(min_value::numeric, 2) AS min,
+                        round(max_value::numeric, 2) AS max, n
+                 FROM telemetry_10m
+                 WHERE bucket >= %(start)s AND bucket < %(end)s AND (%(zone)s::text IS NULL OR zone = %(zone)s)
+                 ORDER BY 1, 2, 3"""
         with self.pool.connection() as c:
             return c.execute(sql, {"zone": zone, "start": start, "end": end}).fetchall()
 

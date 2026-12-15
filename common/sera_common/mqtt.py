@@ -15,9 +15,14 @@ log = logging.getLogger("sera.mqtt")
 MessageHandler = Callable[[str, dict], None]
 
 
-def make_client(name: str) -> mqtt.Client:
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"{name}-{os.getpid()}")
-    return client
+def make_client(name: str, persistent: bool = False) -> mqtt.Client:
+    """persistent=True: sabit client_id + clean_session=False. Broker, istemci kapalıyken gelen
+    mesajları saklar ve yeniden bağlanınca teslim eder (bkz. infra/mosquitto/mosquitto.conf).
+    Aynı client_id ile iki istemci açılırsa birbirini düşürür: kalıcı istemciden tek örnek çalıştırın."""
+    if persistent:
+        return mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,
+                           client_id=os.getenv("MQTT_CLIENT_ID", name), clean_session=False)
+    return mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"{name}-{os.getpid()}")
 
 def _apply_credentials(client: mqtt.Client) -> None:
     """Kullanıcı adı/şifre ve (istenirse) TLS ayarı. Değerler yalnızca ortam değişkeninden gelir.
