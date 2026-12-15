@@ -9,54 +9,12 @@ import logging
 import os
 import time
 
-from sera_common import SENSOR_TYPES, ZONES, validate
+from sera_common import SENSOR_TYPES, ZONES, topics, validate
 
 from .scenarios import SCENARIOS
 from .sensors import build_fleet
 
 log = logging.getLogger("simulator")
-
-ACTUATOR_STATE_TOPIC = "sera/actuator/+/+/state"
-
-
-def _update_actuator_state(
-    actuator_states: dict[str, dict[str, dict]],
-    topic: str,
-    payload_bytes: bytes,
-) -> None:
-    """Gelen aktüatör durum mesajını ayrıştırıp bölge/aktüatör sözlüğüne yazar."""
-    try:
-        data = json.loads(payload_bytes.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        log.warning("Geçersiz aktüatör JSON mesajı (%s): %s", topic, exc)
-        return
-
-    if not isinstance(data, dict):
-        return
-
-    # Beklenen topic formatı: sera/actuator/{zone}/{actuatorId}/state
-    parts = topic.split("/")
-    topic_zone = parts[2] if len(parts) >= 5 else ""
-    topic_actuator = parts[3] if len(parts) >= 5 else ""
-
-    zone = str(data.get("zone") or topic_zone).strip()
-    actuator_id = str(data.get("actuatorId") or topic_actuator).strip()
-    if not zone or not actuator_id:
-        return
-
-    state = str(data.get("state", "OFF")).upper()
-    level = data.get("level", 100 if state == "ON" else 0)
-
-    zone_map = actuator_states.setdefault(zone, {})
-    zone_map[actuator_id] = {
-        "actuatorId": actuator_id,
-        "zone": zone,
-        "state": state,
-        "level": level,
-        "lastCommandId": data.get("lastCommandId"),
-        "ts": data.get("ts"),
-    }
-    log.debug("Aktüatör güncellendi: zone=%s id=%s state=%s level=%s", zone, actuator_id, state, level)
 
 
 def _apply_scenario(scenario_fn, fleet, tick: int, actuator_states: dict[str, dict[str, dict]]) -> None:
@@ -86,18 +44,18 @@ def main() -> None:
     client = None
     publish_json = None
     if not args.dry_run:
-        from sera_common.mqtt import connect, make_client, publish_json as _publish_json
+        from sera_common.mqtt import connect, make_client, subscribe_json
+        from sera_common.mqtt import publish_json as _publish_json
 
         publish_json = _publish_json
         client = make_client("simulator")
 
-        def _on_message(_client, _userdata, msg) -> None:
-            _update_actuator_state(actuator_states, msg.topic, msg.payload)
+        def on_state(_topic: str, msg: dict) -> None:
+            actuator_states.setdefault(msg["zone"], {})[msg["actuatorId"]] = msg
 
-        client.on_message = _on_message
+        subscribe_json(client, [(topics.ACTUATOR_STATE_ALL, 1)], on_state)
         connect(client)
-        client.subscribe(ACTUATOR_STATE_TOPIC)
-        log.info("Aktüatör durum konusuna abone olundu: %s", ACTUATOR_STATE_TOPIC)
+        log.info("Aktüatör durum konusuna abone olundu: %s", topics.ACTUATOR_STATE_ALL)
         client.loop_start()
 
     tick = 0
@@ -107,11 +65,10 @@ def main() -> None:
             for s in fleet:
                 s.step(tick=tick, zone_actuators=actuator_states.get(s.zone, {}))
                 msg = s.read()
+                validate("telemetry", msg)
                 if client is None:
-                    validate("telemetry", msg)
                     print(json.dumps(msg, ensure_ascii=False))
                 else:
-                    validate("telemetry", msg)
                     publish_json(client, s.topic, msg)
             tick += 1
             time.sleep(args.interval if not args.dry_run else 0)
