@@ -35,9 +35,15 @@ bir web panelinden canlı izler, kuralları düzenler, cihazları elle kontrol e
 ## Hızlı Başlangıç
 
 ```bash
-python tools/make_env.py        # .env oluşturur; şifreleri rastgele üretir (.env git'e girmez)
-docker compose up --build       # her şey: broker + db + 4 modül + api + web
+python tools/make_env.py        # .env oluşturur / eksik şifreleri ekler (.env git'e girmez)
+docker compose up -d            # her şey: broker + db + 4 modül + api + web
+docker compose stop             # işiniz bitince kapatın (servisler kendiliğinden başlamaz)
 ```
+- Kendi yazdığımız servisler `pull_policy: build` ile tanımlı: `docker compose up` her açılışta kodu kontrol eder,
+  değiştiyse yeniden derler. `git pull` sonrası ayrıca `--build` yazmanız gerekmez.
+- `git pull` sonrası compose "… .env içinde tanımlı olmalı" derse `python tools/make_env.py` çalıştırın
+  (mevcut şifrelere dokunmaz, sadece eksikleri ekler).
+- Windows'ta 5432 portu için "access permissions" hatası alırsanız `.env`'e `DB_HOST_PORT=15432` ekleyin.
 - **Dashboard:** http://localhost:8080 → kullanıcı adı `admin`, şifre `.env` içindeki `ADMIN_PASSWORD`
 - **API dokümanı (OpenAPI):** http://localhost:8000/docs
 - **Grafana (opsiyonel):** `docker compose --profile grafana up` → http://localhost:3000
