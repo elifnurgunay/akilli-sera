@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sera/actuator_fault.schema.json",
+  "title": "ActuatorFault",
+  "description": "Aktüatör arıza simülasyonu. Geliştirici aracı (tools/publish_sample.py) yayınlar, dijital ikiz uygular. fault=true cihazı FAULT yapar, fault=false onarır. Topic: sera/fault/{zone}/{actuatorId}",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "actuatorId",
+    "zone",
+    "fault",
+    "ts"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "actuatorId": {
+      "type": "string",
+      "pattern": "^zone-[A-Z]-(valve|lamp|fan|doser)-[0-9]{2}$"
+    },
+    "zone": {
+      "type": "string",
+      "pattern": "^zone-[A-Z]$"
+    },
+    "fault": {
+      "type": "boolean"
+    },
+    "reason": {
+      "type": "string",
+      "description": "Neden (log ve alarm mesajında görünür)"
+    },
+    "ts": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

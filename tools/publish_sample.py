@@ -5,6 +5,8 @@ python tools/publish_sample.py telemetry
 python tools/publish_sample.py alert
 python tools/publish_sample.py command__manual
 python tools/publish_sample.py actuator_mode
+python tools/publish_sample.py actuator_fault          # zone-A vanasını arızalı yapar
+python tools/publish_sample.py actuator_fault__repair  # onarır
 """
 import sys
 import time
@@ -20,6 +22,7 @@ TOPIC_FOR = {
     "alert": lambda m: topics.alert(m["zone"]),
     "actuator_mode": lambda m: topics.mode(m["zone"], m["actuatorId"]),
     "rule_set": lambda m: topics.CONFIG_RULES,
+    "actuator_fault": lambda m: topics.fault(m["zone"], m["actuatorId"]),
 }
 
 if __name__ == "__main__":

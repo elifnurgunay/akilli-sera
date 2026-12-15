@@ -79,6 +79,13 @@
         "WARNING",
         "CRITICAL"
       ]
+    },
+    "staleSensors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "30 sn'dir veri göndermeyen (susmuş) sensörler; ortalamaya katılmaz"
     }
   },
   "$defs": {

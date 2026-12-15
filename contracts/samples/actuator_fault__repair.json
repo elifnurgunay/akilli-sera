@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "actuatorId": "zone-A-valve-01",
+  "zone": "zone-A",
+  "fault": false,
+  "reason": "demo: vana değiştirildi",
+  "ts": "2026-12-08T12:05:00.000Z"
+}

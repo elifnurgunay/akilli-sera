@@ -86,6 +86,9 @@ services:
       MQTT_USERNAME: digital-twin
       MQTT_PASSWORD: ${MQTT_PASS_DIGITAL_TWIN}
       TWIN_PUBLISH_SEC: "2"
+      TWIN_STALE_SEC: ${TWIN_STALE_SEC:-30}     # bu kadar sn veri yoksa sensör "susmuş"
+      TWIN_VERIFY_SEC: ${TWIN_VERIFY_SEC:-60}   # cihaz açıldıktan kaç sn sonra etkisine bakılır (0 = kapalı)
+      TWIN_FAULT_AFTER: ${TWIN_FAULT_AFTER:-0}  # art arda kaç başarısız doğrulamada FAULT (0 = kapalı)
     depends_on: [mosquitto]
     <<: *restart
 

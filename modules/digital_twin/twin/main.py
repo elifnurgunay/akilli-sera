@@ -3,6 +3,7 @@ import argparse
 import json
 import logging
 import os
+import threading
 import time
 
 from sera_common import ZONES, iter_jsonl, load_sample, topics, validate
@@ -34,28 +35,43 @@ def main() -> None:
         return demo()
 
     from sera_common.mqtt import connect, make_client, publish_json, subscribe_json
-    gh = Greenhouse(ZONES)
+    gh = Greenhouse(ZONES,
+                    stale_sec=float(os.getenv("TWIN_STALE_SEC", "30")),
+                    verify_sec=float(os.getenv("TWIN_VERIFY_SEC", "60")),
+                    fault_after=int(os.getenv("TWIN_FAULT_AFTER", "0")))
     client = make_client("digital-twin")
+    lock = threading.Lock()   # MQTT mesajları ayrı thread'de gelir, tick() ana thread'de çalışır
+
+    def send(out) -> None:
+        for t, m in out:
+            if topics.kind_of(t) == "alert":
+                publish_json(client, t, m, qos=1)              # alarm olaydır, saklanmaz
+            else:
+                publish_json(client, t, m, qos=1, retain=True)  # durum: son hali saklanır
+                if "actuatorId" in m:
+                    log.info("aktüatör %s -> %s (%s)", m["actuatorId"], m["state"], m["mode"])
+
+    handlers = {"command": gh.on_command, "actuator_mode": gh.on_mode, "actuator_fault": gh.on_fault}
 
     def handle(topic: str, msg: dict) -> None:
         kind = topics.kind_of(topic)
-        if kind == "telemetry":
-            gh.on_telemetry(msg)
-        elif kind in ("command", "actuator_mode"):
-            out = gh.on_command(msg) if kind == "command" else gh.on_mode(msg)
-            for t, m in out:
-                publish_json(client, t, m, qos=1, retain=True)
-                log.info("aktüatör %s -> %s (%s)", m["actuatorId"], m["state"], m["mode"])
+        with lock:
+            if kind == "telemetry":
+                gh.on_telemetry(msg)
+                return
+            out = handlers[kind](msg) if kind in handlers else []
+        send(out)
 
     subscribe_json(client, [(topics.TELEMETRY_ALL, 0), (topics.COMMAND_ALL, 1),
-                            (topics.MODE_ALL, 1)], handle)
+                            (topics.MODE_ALL, 1), (topics.FAULT_ALL, 1)], handle)
     connect(client)
     client.loop_start()
     while True:
         time.sleep(args.publish_every)
-        for t, m in gh.tick():
-            publish_json(client, t, m, qos=1, retain=True)
-        for t, m in gh.snapshots():
+        with lock:
+            out, snaps = gh.tick(), gh.snapshots()
+        send(out)
+        for t, m in snaps:
             publish_json(client, t, m, retain=True)
 
 
