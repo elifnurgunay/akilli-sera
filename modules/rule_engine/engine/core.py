@@ -1,12 +1,12 @@
 """Kural motoru çekirdeği: telemetri al -> (topic, mesaj) listesi döndür.
 MQTT'den bağımsızdır; bu yüzden testlerde ve replay modunda aynen kullanılır.
 
-Her (kural, zone) çifti küçük bir durum makinesidir (State):
+Her (kural, zone) çifti küçük bir durum makinesidir (State deseni, bkz. rule_states.py):
 
-    PASİF --koşul sağlandı--> BEKLİYOR --forSec doldu--> TETİKLENDİ
-                                                          |
+    IdleState --koşul sağlandı--> PendingState --forSec doldu--> TETİKLE
+                                                                   |
         darbeli kural (release yok): cooldownSec sonra tekrar tetiklenebilir
-        histerezisli kural (release var): AKTİF kalır, release sağlanınca onRelease + PASİF
+        histerezisli kural (release var): ActiveState, release sağlanınca onRelease + IdleState
 
 Çakışma çözümü (hakem): bir aktüatörü aynı anda birden fazla AKTİF kural istiyorsa
 önceliği en yüksek olan (priority sayısı en küçük) yönetir. Güvenlik kuralları
@@ -15,26 +15,18 @@ Her (kural, zone) çifti küçük bir durum makinesidir (State):
 import logging
 import time
 import uuid
-from dataclasses import dataclass
 
 from sera_common import now_iso, topics
 
-from .evaluator import evaluate, explain
+from .evaluator import explain
 from .metrics import LatencyStats, latency_ms
+from .rule_states import FIRE, RELEASE, RuleRun
 from .state import ZoneView
 
 log = logging.getLogger("rule-engine.core")
 
-IDLE, PENDING, ACTIVE = "IDLE", "PENDING", "ACTIVE"
 STALE_RULE_ID = "system-stale-sensor"   # bayat sensör alarmlarının ruleId'si (gerçek bir kural değil)
 STALE_CHECK_SEC = 5.0                   # bayat sensör taraması en fazla bu sıklıkta yapılır
-
-
-@dataclass
-class RuleRun:
-    phase: str = IDLE
-    since: float = 0.0            # koşulun kesintisiz sağlanmaya başladığı an
-    last_fired: float | None = None
 
 
 class RuleEngine:
@@ -121,28 +113,13 @@ class RuleEngine:
 
     def _step(self, rule: dict, zone: str, values: dict) -> list[tuple[str, dict]]:
         run = self._runs.setdefault((rule["id"], zone), RuleRun())
-        now = self._clock()
-        hysteresis = "release" in rule
-
-        if run.phase == ACTIVE:
-            if evaluate(rule["release"], values):
-                run.phase = IDLE
-                return self._emit(rule, zone, values, rule["onRelease"], rule["release"], releasing=True)
-            return []
-
-        if not evaluate(rule["when"], values):
-            run.phase = IDLE
-            return []
-        if run.phase == IDLE:
-            run.phase, run.since = PENDING, now
-        if now - run.since < rule.get("forSec", 0):
-            return []
-        if run.last_fired is not None and now - run.last_fired < rule.get("cooldownSec", 30):
-            return []
-        run.last_fired = now
-        if hysteresis:
-            run.phase = ACTIVE
-        return self._emit(rule, zone, values, rule["then"], rule["when"], releasing=False)
+        # State deseni: ne yapılacağına o anki durum nesnesi karar verir (rule_states.py)
+        decision = run.state.step(run, rule, values, self._clock())
+        if decision == FIRE:
+            return self._emit(rule, zone, values, rule["then"], rule["when"], releasing=False)
+        if decision == RELEASE:
+            return self._emit(rule, zone, values, rule["onRelease"], rule["release"], releasing=True)
+        return []
 
     # --- Komut / alarm üretimi (Command) + hakem -------------------------------------
     def _emit(self, rule: dict, zone: str, values: dict, actions: list[dict], cond: dict,

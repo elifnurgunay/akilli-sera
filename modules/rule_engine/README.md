@@ -57,7 +57,7 @@ Aynı aktüatörü isteyen aktif kurallardan `priority` değeri küçük olan ka
 - [x] "X sn boyunca" (`forSec`) ve histerezis (`release` / `onRelease`)
 - [x] `quality != "ok"` olan / bayat (stale) okumaları yok say
 - [x] Çakışan kurallar → `priority` hakemi
-- [ ] 🛠️ `RuleRun` durumlarını State sınıflarına bölün (`IdleState`, `PendingState`, `ActiveState`)
+- [x] `RuleRun` durumlarını State sınıflarına bölün (`IdleState`, `PendingState`, `ActiveState`) → `engine/rule_states.py`
 - [ ] 🛠️ Koşulları sınıflara çevirin (`AndCondition`, `Comparison`…) → Composite/Interpreter görünür olsun
 - [ ] Zaman penceresi operatörü: "son 60 sn ortalaması" (`window` alanı, şema PR'ı gerekir)
 - [x] Bayat sensör alarmı: `view.stale_sensors()` boş değilse INFO alarm (`RuleEngine.check_stale`, sensör başına bir kez)
