@@ -2,7 +2,7 @@
 import argparse
 import logging
 import os
-import time
+import signal
 
 from sera_common import iter_jsonl, load_sample, topics
 
@@ -42,37 +42,35 @@ def main() -> None:
 
     from sera_common.mqtt import connect, make_client, subscribe_json
 
-    dsn = os.environ["DB_DSN"]  # şifre koda yazılmaz: .env -> docker-compose -> DB_DSN
-    state = {"conn": None}
+    from .writer import TelemetryWriter
 
-    def db():
-        """Bağlantı yoksa / koptuysa yeniden bağlanır."""
-        if state["conn"] is None or state["conn"].closed:
-            state["conn"] = psycopg.connect(dsn, autocommit=True)
-            log.info("DB bağlandı")
-        return state["conn"]
+    dsn = os.environ["DB_DSN"]  # şifre koda yazılmaz: .env -> docker-compose -> DB_DSN
+    writer = TelemetryWriter(
+        connect=lambda: psycopg.connect(dsn, autocommit=True),
+        batch_size=int(os.getenv("STORAGE_BATCH_SIZE", "500")),
+        flush_sec=float(os.getenv("STORAGE_FLUSH_SEC", "1.0")),
+        max_queue=int(os.getenv("STORAGE_MAX_QUEUE", "50000")),
+    )
+    writer.start()
 
     client = make_client("storage")
 
     def handle(topic: str, m: dict) -> None:
         mapped = to_row(topic, m)
-        if mapped is None:
-            return
-        table, row = mapped
-        # TODO(storage): toplu yazma (tampon + executemany/COPY), kopukken mesajları tamponla
-        for attempt in (1, 2):
-            try:
-                db().execute(insert_sql(table, row), row)
-                return
-            except psycopg.OperationalError as e:
-                log.warning("DB hatası (%s), yeniden bağlanılıyor (deneme %d)", e, attempt)
-                state["conn"] = None
-                time.sleep(1)
-        log.error("Mesaj yazılamadı, atlandı: %s", topic)
+        if mapped is not None:
+            writer.put(*mapped)       # sadece kuyruğa koyar, DB'yi beklemez
+
+    # docker stop -> SIGTERM: MQTT'den ayrıl, kuyrukta kalanları yaz, çık
+    signal.signal(signal.SIGTERM, lambda *_: client.disconnect())
 
     subscribe_json(client, SUBSCRIPTIONS, handle)
     connect(client)
-    client.loop_forever()
+    try:
+        client.loop_forever()
+    except KeyboardInterrupt:
+        client.disconnect()
+    finally:
+        writer.stop()
 
 
 if __name__ == "__main__":
