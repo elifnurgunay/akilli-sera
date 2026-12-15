@@ -1,118 +1,101 @@
-"""Sanal sensör modeli."""
-import math
-import random
-from dataclasses import dataclass, field
-
-from sera_common import NORMAL_RANGES, UNITS, now_iso, topics
+from sera_common import SENSOR_TYPES, ZONES, is_valid
+from sim.scenarios import drought
+from sim.sensors import VirtualSensor
 
 
-@dataclass
-class VirtualSensor:
-    zone: str
-    type: str
-    index: int
-    value: float = field(default=0.0)
-    offset: float = 0.0  # senaryoların uyguladığı sapma
-    _fan_ticks: int = field(default=0, init=False, repr=False)
+def _build_fleet(zones, types, per_type):
+    return [
+        VirtualSensor(z, t, i)
+        for z in zones
+        for t in types
+        for i in range(1, per_type + 1)
+    ]
 
-    def __post_init__(self):
-        lo, hi = NORMAL_RANGES[self.type]
-        self.value = random.uniform(lo, hi)
 
-    @property
-    def sensor_id(self) -> str:
-        return topics.sensor_id(self.zone, self.type, self.index)
+def test_every_reading_matches_contract():
+    fleet = _build_fleet(ZONES, SENSOR_TYPES, 2)
+    assert len(fleet) == 4 * 4 * 2
+    for s in fleet:
+        s.step()
+        assert is_valid("telemetry", s.read()), s.read()
 
-    @property
-    def topic(self) -> str:
-        return topics.telemetry(self.zone, self.type, self.sensor_id)
 
-    def _day_night_delta(self, tick: int) -> float:
-        """24 adımlık döngüde gündüz/gece kaynaklı yumuşak değişim."""
-        lo, hi = NORMAL_RANGES[self.type]
-        span = hi - lo
-        # tick=6 civarı tepe (gündüz ortası), tick=18 civarı dip (gece yarısı)
-        phase = 2.0 * math.pi * ((tick - 6) % 24) / 24.0
-        wave = math.sin(phase)
+def test_drought_lowers_humidity_in_zone_a():
+    fleet = _build_fleet(["zone-A"], ["humidity", "temperature"], 3)
+    drought(fleet, tick=100)
+    hum = [s.read()["value"] for s in fleet if s.type == "humidity"]
+    tmp = [s.read()["value"] for s in fleet if s.type == "temperature"]
+    assert max(hum) < 50
+    assert min(tmp) > 26
 
-        if self.type == "temperature":
-            return wave * min(span * 0.04, 1.2)
-        if self.type == "humidity":
-            # Sıcaklık artarken bağıl nem hafif düşer, gece hafif artar
-            return -wave * min(span * 0.03, 1.5)
-        return 0.0
 
-    def _has_active_fan(self, zone_actuators: dict[str, dict] | None) -> bool:
-        if not zone_actuators:
-            return False
-        for act_id, act_state in zone_actuators.items():
-            if str(act_state.get("state", "")).upper() != "ON":
-                continue
-            name = str(act_state.get("actuatorId") or act_id).lower()
-            if "fan" in name or "cool" in name or "ac" in name:
-                return True
-        return False
+def test_every_scenario_runs_without_error():
+    from sim.scenarios import SCENARIOS
+    for name, scenario in SCENARIOS.items():
+        fleet = _build_fleet(ZONES, SENSOR_TYPES, 1)
+        for tick in (0, 10, 100):
+            scenario(fleet, tick)
+        for s in fleet:
+            assert is_valid("telemetry", s.read()), name
 
-    def _fan_ramp_factor(self) -> float:
-        """Fan açık kaldıkça etkiyi kademeli olarak 0.25 -> 1.0 bandına çıkarır."""
-        return min(1.0, 0.25 + 0.15 * self._fan_ticks)
 
-    def _actuator_delta(self, zone_actuators: dict[str, dict] | None) -> float:
-        """Bölgedeki açık (state == 'ON') aktüatörlerin level etkisini hesaplar."""
-        if not zone_actuators:
-            return 0.0
+def _run(actuators, ticks=10, seed=1):
+    import random
 
-        delta = 0.0
-        ramp = self._fan_ramp_factor()
-        for act_id, act_state in zone_actuators.items():
-            if str(act_state.get("state", "")).upper() != "ON":
-                continue
+    random.seed(seed)
+    s = VirtualSensor("zone-A", "humidity", 1)
+    s.value = 60.0
+    for t in range(ticks):
+        s.step(tick=t, zone_actuators=actuators)
+    return s.value
 
-            raw_level = act_state.get("level", 100)
-            try:
-                factor = max(0.0, min(float(raw_level), 100.0)) / 100.0
-            except (TypeError, ValueError):
-                factor = 1.0
 
-            name = str(act_state.get("actuatorId") or act_id).lower()
+def test_valve_on_raises_humidity():
+    valve_on = {"zone-A-valve-01": {"actuatorId": "zone-A-valve-01", "state": "ON", "level": 100}}
+    assert _run(valve_on) > _run({}) + 3
 
-            if self.type == "temperature":
-                if "fan" in name or "cool" in name or "ac" in name:
-                    delta -= 0.45 * factor * ramp
-                elif "heat" in name or "heater" in name:
-                    delta += 0.45 * factor
-            elif self.type == "humidity":
-                if "valve" in name or "irr" in name or "humid" in name or "mist" in name:
-                    delta += 0.60 * factor
-                elif "fan" in name or "vent" in name:
-                    delta -= 0.20 * factor * ramp
 
-        return delta
+def test_faulty_or_off_valve_has_no_effect():
+    for state in ("OFF", "FAULT"):
+        valve = {"zone-A-valve-01": {"actuatorId": "zone-A-valve-01", "state": state, "level": 0}}
+        assert _run(valve) == _run({})
 
-    def step(self, tick: int = 0, zone_actuators: dict[str, dict] | None = None) -> None:
-        if self._has_active_fan(zone_actuators):
-            self._fan_ticks += 1
-        else:
-            self._fan_ticks = 0
 
-        lo, hi = NORMAL_RANGES[self.type]
-        noise = (hi - lo) * 0.01
+def test_actuators_damp_scenarios():
+    from sim.scenarios import heatwave, ph_drift
 
-        self.value += (
-            random.uniform(-noise, noise)
-            + self._day_night_delta(tick)
-            + self._actuator_delta(zone_actuators)
-        )
-        self.value = min(max(self.value, lo), hi)
+    def offsets(scn, zone, kind, typ):
+        fleet = _build_fleet([zone], [typ], 1)
+        acts = {zone: {f"{zone}-{kind}-01": {"actuatorId": f"{zone}-{kind}-01", "state": "ON", "level": 100}}}
+        scn(fleet, 100, zone_actuators={})
+        free = fleet[0].offset
+        scn(fleet, 100, zone_actuators=acts)
+        return free, fleet[0].offset
 
-    def read(self) -> dict:
-        return {
-            "schemaVersion": 1,
-            "sensorId": self.sensor_id,
-            "zone": self.zone,
-            "type": self.type,
-            "value": round(self.value + self.offset, 2),
-            "unit": UNITS[self.type],
-            "ts": now_iso(),
-            "quality": "ok",
-        }
+    for scn, zone, kind, typ in [
+        (drought, "zone-A", "valve", "humidity"),
+        (heatwave, "zone-A", "fan", "temperature"),
+        (ph_drift, "zone-B", "doser", "ph"),
+    ]:
+        free, damped = offsets(scn, zone, kind, typ)
+        assert abs(damped) < abs(free) * 0.5, (scn.__name__, free, damped)
+
+
+def test_fan_cools_and_day_night_changes_temperature():
+    s = VirtualSensor("zone-A", "temperature", 1)
+    s.value = 23.0
+    fan = {"zone-A-fan-01": {"actuatorId": "zone-A-fan-01", "state": "ON", "level": 100}}
+    assert s._actuator_delta(fan) < 0
+    assert s._day_night_delta(6) != s._day_night_delta(18)
+
+
+def test_dry_run_prints_valid_telemetry(capsys, monkeypatch):
+    import json
+    import sys
+
+    from sera_common import is_valid
+    from sim import main as sim_main
+    monkeypatch.setattr(sys, "argv", ["sim", "--dry-run", "--sensors-per-type", "1", "--ticks", "2"])
+    sim_main.main()
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert len(lines) == 2 * 4 * 4 and all(is_valid("telemetry", json.loads(x)) for x in lines)
