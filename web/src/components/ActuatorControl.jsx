@@ -25,7 +25,7 @@ export default function ActuatorControl({ id, state }) {
     catch (e) { setError(e.message) }
     finally { setBusy(false) }
   }
-  const setMode = (mode) => { if ((mode === 'MANUAL') !== manual) call('mode', { mode }) }
+  const setMode = (mode) => { if ((mode === 'MANUAL') !== manual) void call('mode', { mode }) }
 
   return (
     <div className="act">

@@ -48,8 +48,8 @@ export async function download(path) {
 }
 
 export function liveSocketUrl() {
-  const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
-  return `${proto}://${window.location.host}/api/ws?token=${encodeURIComponent(auth.get() || '')}`
+  // Göreli adres: tarayıcı sayfanın kendi adresine (ws/wss) bağlanır, başka bir sunucuya yönlendirilemez.
+  return `/api/ws?token=${encodeURIComponent(auth.get() || '')}`
 }
 
 export const SENSORS = {

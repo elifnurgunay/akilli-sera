@@ -1,5 +1,5 @@
 # Kısayollar (Windows'ta komutları elle çalıştırabilirsiniz)
-.PHONY: setup env infra up down reset test contracts lint tail web coverage sonar-up sonar
+.PHONY: setup env infra up down reset test contracts lint tail web coverage sonar-up sonar lock
 
 setup:            ## sanal ortam + bağımlılıklar
 	python -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
@@ -46,6 +46,11 @@ coverage:         ## testleri kapsam raporuyla çalıştır → coverage/*.xml (
 	cd modules/storage      && python -m pytest -q --cov=ingestor --cov-report=xml:../../coverage/storage.xml
 	cd modules/api          && python -m pytest -q --cov=app      --cov-report=xml:../../coverage/api.xml
 	python tools/fix_coverage_paths.py
+
+LOCK = uv pip compile --generate-hashes --universal --python-version 3.12 --no-header --quiet
+lock:             ## requirements.txt / common değişince Docker kilit dosyalarını yenile (pip install uv)
+	for m in simulator rule_engine digital_twin; do $(LOCK) common/pyproject.toml -o modules/$$m/requirements.lock; done
+	for m in api storage; do $(LOCK) common/pyproject.toml modules/$$m/requirements.txt -o modules/$$m/requirements.lock; done
 
 sonar-up:         ## yerel SonarQube sunucusu → http://localhost:9000
 	docker compose --profile sonar up -d sonarqube

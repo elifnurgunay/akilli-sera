@@ -48,6 +48,9 @@ docker compose stop             # işiniz bitince kapatın (servisler kendiliği
 - **API dokümanı (OpenAPI):** http://localhost:8000/docs
 - **Grafana (opsiyonel):** `docker compose --profile grafana up` → http://localhost:3000
 - `init.sql` değişirse veritabanını sıfırlayın: `docker compose down -v`
+- Docker imajları bağımlılıkları `modules/*/requirements.lock` dosyalarından kurar (sabit sürüm + hash doğrulaması).
+  `requirements.txt`'ye ya da `common/pyproject.toml`'a paket ekleyen kişi `pip install uv` ve `make lock`
+  çalıştırıp kilit dosyalarını da commit'lemeli, yoksa yeni paket imaja girmez.
 
 Geliştirirken (Docker'sız testler):
 ```bash
