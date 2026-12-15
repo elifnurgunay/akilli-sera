@@ -1,14 +1,19 @@
-"""Toplu yazıcı (Repository + Producer/Consumer). Ingestor'un veritabanına tek erişim noktası.
+"""Toplu yazıcı (Repository + Producer/Consumer + Store-and-Forward).
 
-    MQTT thread'i ──put()──► kuyruk ──► yazıcı thread'i ──► TEK transaction'da toplu INSERT
+    MQTT thread'i ──put()──► bellek kuyruğu ──► yazıcı thread'i ──► TimescaleDB (tek transaction)
+                                                      │  DB kopuk
+                                                      ▼
+                                                 disk tamponu (Spool, sqlite) ──► DB dönünce aktarılır
 
 - put() satırı kuyruğa koyar ve hemen döner: MQTT ağ döngüsü DB'yi hiç beklemez.
-- Yazıcı, kuyruktan en fazla batch_size satır ya da flush_sec süre biriktirir ve hepsini
-  tek transaction içinde yazar (saniyede yüzlerce commit yerine ~1 commit).
-- DB koparsa parti ATILMAZ: artan beklemeyle (1, 2, 4 ... 30 sn) yeniden bağlanıp tekrar dener.
-- Partide bozuk bir satır varsa (DataError vb.) transaction geri alınır, parti satır satır
-  yazılır ve yalnızca bozuk satır atlanır (loglanır).
-- Kuyruk dolarsa yeni satır düşürülür ve sayılır (Adım 3.2'de diske taşma ile değişecek).
+- Yazıcı, kuyruktan en fazla batch_size satır ya da flush_sec süre biriktirir ve tek
+  transaction içinde yazar.
+- DB koparsa parti diske yazılır; yazıcı beklemeden kuyruğu boşaltmaya devam eder.
+  DB'ye artan aralıklarla (1, 2, 4 ... 30 sn) yeniden denenir; dönünce diskteki satırlar
+  eskiden yeniye aktarılır.
+- Partide bozuk satır varsa (DataError vb.) parti satır satır yazılır, yalnızca bozuk satır atlanır.
+- Çift yazım güvenli: INSERT ... ON CONFLICT DO NOTHING (bkz. mapping.insert_sql) sayesinde
+  aynı satır iki kez gelirse ikincisi yok sayılır.
 """
 import logging
 import queue
@@ -20,6 +25,7 @@ from collections.abc import Callable
 import psycopg
 
 from .mapping import insert_sql
+from .spool import Spool
 
 log = logging.getLogger("storage.writer")
 
@@ -27,16 +33,18 @@ Row = tuple[str, dict]   # (tablo, satır)
 
 
 class TelemetryWriter:
-    def __init__(self, connect: Callable[[], "psycopg.Connection"], batch_size: int = 500,
-                 flush_sec: float = 1.0, max_queue: int = 50_000,
-                 sleep: Callable[[float], None] = time.sleep,
+    def __init__(self, connect: Callable[[], "psycopg.Connection"], spool: Spool,
+                 batch_size: int = 500, flush_sec: float = 1.0, max_queue: int = 50_000,
                  clock: Callable[[], float] = time.monotonic) -> None:
         self._connect = connect          # DI: testte sahte bağlantı verilir
         self._conn = None
-        self._sleep, self._clock = sleep, clock
+        self.spool = spool
+        self._clock = clock
         self.batch_size, self.flush_sec = batch_size, flush_sec
         self.queue: queue.Queue[Row] = queue.Queue(maxsize=max_queue)
-        self.stats = {"written": 0, "skipped": 0, "dropped": 0, "retries": 0}
+        self.stats = {"written": 0, "skipped": 0, "dropped": 0, "retries": 0, "spooled": 0}
+        self._down_until: float | None = None   # DB kopuksa bir sonraki deneme zamanı
+        self._delay = 1.0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -44,7 +52,7 @@ class TelemetryWriter:
     def put(self, table: str, row: dict) -> None:
         try:
             self.queue.put_nowait((table, row))
-        except queue.Full:
+        except queue.Full:   # yazıcı disk dahil hiçbir yere yetişemiyor: son çare
             self.stats["dropped"] += 1
             if self.stats["dropped"] % 1000 == 1:
                 log.error("Kuyruk dolu (%d), satırlar düşürülüyor. Toplam düşen: %d",
@@ -55,21 +63,25 @@ class TelemetryWriter:
         self._thread = threading.Thread(target=self.run, name="storage-writer", daemon=True)
         self._thread.start()
 
-    def stop(self, timeout: float = 8.0) -> None:
-        """Kuyrukta kalanları yazıp durur (docker stop ~10 sn bekler)."""
+    def stop(self, timeout: float = 15.0) -> None:
+        """Kuyrukta kalanları DB'ye (olmazsa diske) yazıp durur. compose: stop_grace_period 20s."""
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout)
-        log.info("yazıcı durdu: %s, kuyrukta kalan: %d", self.stats, self.queue.qsize())
+        log.info("yazıcı durdu: %s, kuyrukta: %d, diskte: %d",
+                 self.stats, self.queue.qsize(), self.spool.count())
 
     def run(self) -> None:
         last_report = self._clock()
         while not (self._stop.is_set() and self.queue.empty()):
             batch = self._collect()
             if batch:
-                self.write_batch(batch)
+                self.handle_batch(batch)
+            if not self._stop.is_set():
+                self.drain_spool()
             if self._clock() - last_report >= 60:
-                log.info("durum: %s, kuyruk: %d", self.stats, self.queue.qsize())
+                log.info("durum: %s, kuyruk: %d, disk: %d",
+                         self.stats, self.queue.qsize(), self.spool.count())
                 last_report = self._clock()
 
     def _collect(self) -> list[Row]:
@@ -86,29 +98,50 @@ class TelemetryWriter:
                 break
         return batch
 
-    def write_batch(self, batch: list[Row]) -> None:
-        """Partiyi yazılana kadar dener. DB hatası → bekle + tekrar; veri hatası → satır satır."""
-        pending = list(batch)
-        one_by_one = False
-        delay = 1.0
-        while pending:
+    def handle_batch(self, batch: list[Row]) -> None:
+        """Kuyruktan gelen parti: DB'ye yaz; olmuyorsa diske."""
+        if self._db_resting():
+            self._to_spool(batch)
+            return
+        left = self.try_write(batch)
+        if left:
+            self._to_spool(left)
+
+    def drain_spool(self, max_batches: int = 20) -> None:
+        """DB çalışıyorsa diskteki en eski satırları aktar. Kuyruk birikmeye başlarsa durur,
+        böylece canlı veri gecikmez; birikmiş veri boş zamanlarda hızla aktarılır."""
+        for _ in range(max_batches):
+            if self._db_resting() or self.queue.qsize() >= self.batch_size:
+                return
+            ids, rows = self.spool.peek(self.batch_size)
+            if not rows:
+                return
+            left = self.try_write(rows)
+            done = len(rows) - len(left)          # yazılanlar her zaman baştaki satırlardır
+            self.spool.delete(ids[:done])
+            if left:
+                return
+            if self.spool.count() == 0:
+                log.info("Disk tamponu boşaldı, bekleyen tüm satırlar DB'de")
+
+    def try_write(self, rows: list[Row]) -> list[Row]:
+        """Satırları yazar. DB'ye ulaşılamazsa yazılAMAYAN satırları döndürür ([] = hepsi tamam)."""
+        pending = list(rows)
+        try:
             try:
-                if one_by_one:
-                    self._write_individually(pending)      # pending'i yazdıkça boşaltır
-                else:
-                    self._write_all(pending)
-                    self.stats["written"] += len(pending)
-                    pending = []
-            except psycopg.OperationalError as e:         # bağlantı / sunucu sorunu: veri sağlam
-                self.stats["retries"] += 1
-                log.warning("DB'ye yazılamadı (%s). %d satır bekliyor, %.0f sn sonra tekrar",
-                            e, len(pending), delay)
-                self._reset()
-                self._sleep(delay)
-                delay = min(delay * 2, 30.0)
-            except psycopg.Error as e:                     # veri sorunu: hangi satır, bul
+                self._write_all(pending)
+                self.stats["written"] += len(pending)
+                pending = []
+            except psycopg.OperationalError:
+                raise
+            except psycopg.Error as e:            # veri sorunu: hangi satır, bul
                 log.warning("Partide hatalı satır var (%s), satır satır yazılıyor", e)
-                one_by_one = True
+                self._write_individually(pending)
+        except psycopg.OperationalError as e:     # bağlantı / sunucu sorunu: veri sağlam
+            self._mark_down(e, len(pending))
+            return pending
+        self._down_until, self._delay = None, 1.0
+        return []
 
     def _write_all(self, batch: list[Row]) -> None:
         groups: dict[tuple[str, tuple[str, ...]], list[dict]] = defaultdict(list)
@@ -134,7 +167,22 @@ class TelemetryWriter:
                 log.error("Hatalı satır atlandı (%s): %s %s", e, table, row)
             pending.pop(0)
 
-    # --- Bağlantı ------------------------------------------------------------------------
+    # --- DB durumu ------------------------------------------------------------------------
+    def _db_resting(self) -> bool:
+        return self._down_until is not None and self._clock() < self._down_until
+
+    def _mark_down(self, e: Exception, n: int) -> None:
+        self.stats["retries"] += 1
+        log.warning("DB'ye yazılamadı (%s). %d satır diske alınıyor, %.0f sn sonra tekrar denenecek",
+                    e, n, self._delay)
+        self._reset()
+        self._down_until = self._clock() + self._delay
+        self._delay = min(self._delay * 2, 30.0)
+
+    def _to_spool(self, rows: list[Row]) -> None:
+        self.spool.push(rows)
+        self.stats["spooled"] += len(rows)
+
     def _db(self):
         if self._conn is None or self._conn.closed:
             self._conn = self._connect()

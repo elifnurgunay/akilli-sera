@@ -18,7 +18,8 @@ def test_all_sample_kinds_map():
 
 def test_insert_sql_uses_named_params():
     sql = insert_sql("telemetry", {"ts": 1, "value": 2})
-    assert sql == "INSERT INTO telemetry (ts, value) VALUES (%(ts)s, %(value)s)"
+    assert sql == ("INSERT INTO telemetry (ts, value) VALUES (%(ts)s, %(value)s) "
+                   "ON CONFLICT DO NOTHING")
 
 
 def test_manual_command_keeps_user():

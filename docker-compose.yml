@@ -90,6 +90,9 @@ services:
       MQTT_PASSWORD: ${MQTT_PASS_STORAGE}
       DB_DSN: postgresql://${DB_USER}:${DB_PASSWORD}@timescaledb:5432/${DB_NAME}
     depends_on:
+        volumes:
+         - storagespool:/app/spool          # DB kopukken satırlar burada bekler (sqlite)
+        stop_grace_period: 20s               # kapanırken kuyruğu DB'ye / diske yazmaya zaman
       mosquitto: { condition: service_started }
       timescaledb: { condition: service_healthy }
     <<: *restart
@@ -149,3 +152,4 @@ volumes:
   sonar_data:
   sonar_extensions:
   sonar_logs:
+  storagespool:

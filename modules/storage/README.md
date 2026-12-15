@@ -25,15 +25,10 @@ Diğer modüller hazır olmasa da `python tools/replay.py telemetry_stream_droug
 ile broker'a sürekli örnek veri basabilirsin. Tablo şeması sözleşmeden türetildi.
 
 ## TODO
-- [x] Bağlantı koparsa yeniden bağlanma: artan bekleme ile sonsuz deneme, parti atılmaz (`writer.py`)
-- [x] Hasat tablosu + `harvest_climate` görünümü (verim analizi 1. aşama)
-- [x] `TelemetryWriter` (Repository): ingestor doğrudan SQL çalıştırmıyor
-- [x] Toplu yazma: 500 satır veya 1 sn'de bir, tek transaction, `executemany`
-- [x] Bozuk satır partiyi düşürmüyor (satır satır yazıp yalnızca onu atlar)
-- [ ] Kuyruk dolarsa diske taşma + MQTT kalıcı oturum (Adım 3.2)
-- [ ] Idempotent INSERT: tekrar gelen mesaj çift satır olmasın (Adım 3.3)
+- [x] Kuyruk dolarsa / DB uzun süre kopuksa diske taşma (`spool.py`, sqlite)
+- [x] MQTT kalıcı oturum: ingestor kapalıyken gelen mesajlar broker'da bekliyor
+- [x] Idempotent INSERT: `ON CONFLICT DO NOTHING` + benzersiz indeksler
 - [ ] TimescaleDB sıkıştırma + diğer tablolara retention (Adım 3.4)
-- [ ] 🛠️ PDF raporu ayrı `ReportBuilder` sınıfına çıkarın (Builder deseni)
 
 ## API ve dashboard'daki parçaların
 - `modules/api/app/db.py` — bağlantı havuzu

@@ -12,7 +12,8 @@ CREATE TABLE IF NOT EXISTS telemetry (
     unit       TEXT             NOT NULL,
     quality    TEXT             NOT NULL DEFAULT 'ok'
 );
-SELECT create_hypertable('telemetry', 'ts', if_not_exists => TRUE);
+-- 1 günlük chunk (Adım 3.4): ~35 milyon satır/gün; varsayılan 7 gün tek chunk için çok büyük.
+SELECT create_hypertable('telemetry', 'ts', chunk_time_interval => INTERVAL '1 day', if_not_exists => TRUE);
 CREATE INDEX IF NOT EXISTS telemetry_zone_type_ts ON telemetry (zone, type, ts DESC);
 
 -- Komutlar (command.schema.json)
@@ -53,6 +54,14 @@ CREATE TABLE IF NOT EXISTS alerts (
 );
 SELECT create_hypertable('alerts', 'ts', if_not_exists => TRUE);
 
+-- Idempotent INSERT (Adım 3.3): ingestor "INSERT ... ON CONFLICT DO NOTHING" kullanır.
+-- MQTT tekrar teslimi veya disk tamponundan yeniden aktarım aynı satırı ikinci kez getirirse
+-- bu indeksler sayesinde yok sayılır. Hypertable'da benzersiz indeks ts'yi içermek zorunda.
+CREATE UNIQUE INDEX IF NOT EXISTS telemetry_sensor_ts_uniq       ON telemetry (sensor_id, ts);
+CREATE UNIQUE INDEX IF NOT EXISTS commands_command_ts_uniq       ON commands (command_id, ts);
+CREATE UNIQUE INDEX IF NOT EXISTS actuator_states_act_ts_uniq    ON actuator_states (actuator_id, ts);
+CREATE UNIQUE INDEX IF NOT EXISTS alerts_alert_ts_uniq           ON alerts (alert_id, ts);
+
 -- Batch layer: saatlik özet (haftalık verim tahmin modeli bunu okur)
 CREATE MATERIALIZED VIEW IF NOT EXISTS telemetry_hourly
 WITH (timescaledb.continuous, timescaledb.materialized_only = false) AS  -- son saatler de görünsün (real-time aggregate)
@@ -62,12 +71,40 @@ FROM telemetry
 GROUP BY bucket, zone, type
 WITH NO DATA;
 
+-- Pencere 2 gün (Adım 3.4): DB kesintisinden sonra disk tamponundan geç gelen satırlar da özete girer.
 SELECT add_continuous_aggregate_policy('telemetry_hourly',
-    start_offset => INTERVAL '3 hours', end_offset => INTERVAL '1 minute',
+    start_offset => INTERVAL '2 days', end_offset => INTERVAL '1 minute',
     schedule_interval => INTERVAL '5 minutes', if_not_exists => TRUE);
 
--- Ham veriyi 30 gün tut (özetler kalır)
-SELECT add_retention_policy('telemetry', INTERVAL '30 days', if_not_exists => TRUE);
+-- 10 dakikalık özet (Adım 3.4): 24 saatlik grafik ve CSV raporu bunu okur, ham tabloyu taramaz.
+CREATE MATERIALIZED VIEW IF NOT EXISTS telemetry_10m
+WITH (timescaledb.continuous, timescaledb.materialized_only = false) AS
+SELECT time_bucket('10 minutes', ts) AS bucket, zone, type,
+       avg(value) AS avg_value, min(value) AS min_value, max(value) AS max_value, count(*) AS n
+FROM telemetry
+GROUP BY bucket, zone, type
+WITH NO DATA;
+
+SELECT add_continuous_aggregate_policy('telemetry_10m',
+    start_offset => INTERVAL '2 days', end_offset => INTERVAL '10 minutes',
+    schedule_interval => INTERVAL '5 minutes', if_not_exists => TRUE);
+
+-- Sıkıştırma (Adım 3.4, TimescaleDB 2.18+): 2 günden eski telemetri chunk'ları sütun formatına çevrilir.
+-- segmentby/orderby benzersiz indeks (sensor_id, ts) ile aynı -> ON CONFLICT DO NOTHING çalışmaya devam eder.
+ALTER TABLE telemetry SET (
+    timescaledb.enable_columnstore = true,
+    timescaledb.segmentby = 'sensor_id',
+    timescaledb.orderby = 'ts DESC'
+);
+CALL add_columnstore_policy('telemetry', after => INTERVAL '2 days', if_not_exists => true);
+
+-- Saklama süreleri: ham telemetri 30 gün, 10 dk özet 90 gün, saatlik özet süresiz.
+-- actuator_states su/enerji tasarruf raporu için 1 yıl tutulur.
+SELECT add_retention_policy('telemetry',       INTERVAL '30 days',  if_not_exists => TRUE);
+SELECT add_retention_policy('telemetry_10m',   INTERVAL '90 days',  if_not_exists => TRUE);
+SELECT add_retention_policy('commands',        INTERVAL '365 days', if_not_exists => TRUE);
+SELECT add_retention_policy('alerts',          INTERVAL '365 days', if_not_exists => TRUE);
+SELECT add_retention_policy('actuator_states', INTERVAL '365 days', if_not_exists => TRUE);
 
 -- ===================== API / Dashboard tabloları (sahibi: ilgili modül) =====================
 
