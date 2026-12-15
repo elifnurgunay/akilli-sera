@@ -24,7 +24,8 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 
     rules = load_rules(args.rules)
-    engine = RuleEngine(rules)
+    # RULE_STALE_ALERTS=1: susan sensör alarmını kural motoru da üretsin (varsayılan: sadece dijital ikiz)
+    engine = RuleEngine(rules, stale_alerts=os.getenv("RULE_STALE_ALERTS", "0") == "1")
     log.info("dosyadan %d aktif kural yüklendi: %s", len(engine.rules), [r["id"] for r in engine.rules])
 
     if args.replay:

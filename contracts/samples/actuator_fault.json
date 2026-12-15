@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "actuatorId": "zone-A-valve-01",
+  "zone": "zone-A",
+  "fault": true,
+  "reason": "demo: vana bobini yandı",
+  "ts": "2026-12-08T12:00:00.000Z"
+}

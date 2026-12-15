@@ -57,7 +57,7 @@ def test_bad_ts_does_not_break_engine():
 
 def test_stale_sensor_alert_once_and_rearms_after_recovery():
     clock = [0.0]
-    eng = RuleEngine([], clock=lambda: clock[0], max_age_sec=30)
+    eng = RuleEngine([], clock=lambda: clock[0], max_age_sec=30, stale_alerts=True)
     eng.on_telemetry(tele("zone-A", "temperature", 20, idx=1))
     eng.on_telemetry(tele("zone-A", "temperature", 20, idx=2))
 
@@ -80,7 +80,7 @@ def test_stale_sensor_alert_once_and_rearms_after_recovery():
 
 def test_stale_check_is_throttled_and_covers_silent_zones():
     clock = [0.0]
-    eng = RuleEngine([], clock=lambda: clock[0], max_age_sec=30)
+    eng = RuleEngine([], clock=lambda: clock[0], max_age_sec=30, stale_alerts=True)
     eng.on_telemetry(tele("zone-B", "humidity", 60))           # zone-B'den bir okuma, sonra sessizlik
     clock[0] = 31
     out = eng.on_telemetry(tele("zone-A", "humidity", 60))     # zone-A'dan gelen veri taramayı tetikler
@@ -90,3 +90,12 @@ def test_stale_check_is_throttled_and_covers_silent_zones():
     assert stale_alerts(eng.on_telemetry(tele("zone-D", "humidity", 60))) == []
     clock[0] = 40                                              # 5 sn doldu, ama zone-B zaten bildirildi
     assert stale_alerts(eng.on_telemetry(tele("zone-D", "humidity", 60))) == []
+
+
+def test_stale_alerts_are_off_by_default():
+    """Susan sensörü dijital ikiz bildirir (twin-stale); kural motoru varsayılan olarak alarm üretmez."""
+    clock = [0.0]
+    eng = RuleEngine([], clock=lambda: clock[0], max_age_sec=30)
+    eng.on_telemetry(tele("zone-A", "temperature", 20, idx=1))
+    clock[0] = 35
+    assert stale_alerts(eng.on_telemetry(tele("zone-A", "temperature", 21, idx=2))) == []

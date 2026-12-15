@@ -7,8 +7,65 @@ Kural motorunun komutlarını alır, sanal vana/lamba/fan/dozaj pompasını çal
 durumlarını ve zone özetini yayınlar. "Tüm hesaplamalar ikiz üzerinden doğrulanır."
 
 ## Girdi / Çıktı
-- **Dinler:** `sera/telemetry/#`, `sera/command/#`, `sera/mode/#` (Otomatik/Manuel)
-- **Yayınlar:** `sera/actuator/{zone}/{actuatorId}/state` (retained), `sera/twin/{zone}/state` (her N sn, retained)
+- **Dinler:** `sera/telemetry/#`, `sera/command/#`, `sera/mode/#` (Otomatik/Manuel), `sera/fault/#` (arıza simülasyonu)
+- **Yayınlar:** `sera/actuator/{zone}/{actuatorId}/state` (retained), `sera/twin/{zone}/state` (her N sn, retained),
+  `sera/alert/{zone}` (ruleId: `twin-guard`, `twin-verify`, `twin-fault`, `twin-stale`)
+
+## Bir komutun yolculuğu (Chain of Responsibility)
+Her komut aynı zincirden geçer (`twin/chain.py`). Her halka komutu ya durdurur ya da sıradakine iletir.
+Sıra, öncelik hiyerarşisinin kendisidir: **Güvenlik > Manuel > Otomatik**.
+
+```
+komut ─► BlindZoneGuard  bölge kör mü? (vana/dozaj) ──── evet ─► reddet + WARNING (twin-safety)  ┐
+         FaultGuard      cihaz arızalı mı? ───────────── evet ─► reddet + CRITICAL (twin-guard)  │ GÜVENLİK
+         SanityGuard     komut mantıklı mı? ──────────── hayır ─► reddet + WARNING (twin-guard)  ┘
+         ModeGate        MANUAL: kullanıcı, AUTO: kural ─ değil ─► sessizce yok say (log)          YETKİ
+         Execute         uygula, durumu yayınla, doğrulamayı zamanla
+                           ▼  TWIN_VERIFY_SEC sonra
+                         etki görüldü mü? ──────────────── hayır ─► WARNING (twin-verify)
+                                                            art arda TWIN_FAULT_AFTER kez ─► FAULT
+```
+Güvenlik halkaları moddan önce gelir: MANUAL'deki kullanıcı da arızalı cihazı çalıştıramaz, nem %90'ken
+vanayı açamaz. Yeni bir kural (örn. bakım modu) eklemek için zincire bir halka eklemek yeter.
+
+## Güvenli durum
+Bir bölgenin **hiçbir** sensöründen `TWIN_STALE_SEC` boyunca veri gelmezse bölge "kör" sayılır:
+- Açık vana ve dozaj pompası **kendiliğinden kapatılır** (MANUAL'de bile) ve CRITICAL alarm (`twin-safety`) verilir.
+- Veri geri gelene kadar bu iki cihaz açılamaz. Fan ve lamba zarar vermediği için olduğu gibi kalır.
+- Veri gelince INFO alarmı verilir, cihazlar tekrar kullanılabilir (kapatılanlar kendiliğinden açılmaz).
+
+| Cihaz | Koruma: şu durumda reddedilir | Doğrulama: beklenen etki |
+|---|---|---|
+| Vana | Tüm nem sensörleri ≥ %80 | Nem en az +2 artar |
+| Fan | Tüm sıcaklıklar < 18°C **ve** CO₂ < 1200 | Sıcaklık ya da CO₂ en az 0,5 düşer |
+| Dozaj | Tüm pH sensörleri 5,5–6,5 arasında | pH hedefe (6,0) en az 0,1 yaklaşır |
+| Lamba | — (ışık sensörü yok) | — |
+
+Koruma ortalamaya değil min/max'a bakar: kural motoru tek bir sensör eşik dışına çıkınca tetiklenir,
+o yüzden doğru veriyle tetiklenmiş bir kural komutu asla reddedilmez. OFF komutu her zaman serbesttir.
+
+## Sensör kopması
+`TWIN_STALE_SEC` (30 sn) boyunca veri göndermeyen sensör "susmuş" sayılır: ortalamaya katılmaz,
+`twin_state.staleSensors` listesinde görünür, bölge sağlığı en az WARNING olur (hiç taze veri yoksa CRITICAL).
+Sustuğunda ve geri geldiğinde birer alarm üretilir. 10 dk susan sensör sökülmüş sayılıp takipten çıkar
+(bölgede başka konuşan sensör varsa; hepsi sustuysa bölge kör kalır, bkz. Güvenli durum).
+
+## Ayarlar (docker-compose / .env)
+| Değişken | Varsayılan | Anlamı |
+|---|---|---|
+| `TWIN_STALE_SEC` | 30 | Sensör kaç sn sessiz kalınca susmuş sayılır |
+| `TWIN_VERIFY_SEC` | 60 | Cihaz açıldıktan kaç sn sonra etkisine bakılır (0 = kapalı) |
+| `TWIN_FAULT_AFTER` | 0 | Art arda kaç başarısız doğrulamada cihaz FAULT olur (0 = kapalı) |
+
+> ⚠️ Simülatör henüz cihazlara tepki vermiyor (vana açılınca nemi artırmıyor). Bu yüzden canlı sistemde
+> doğrulama genelde "etki görülmedi" der. Otomatik FAULT bu nedenle kapalı; simülatöre geri besleme
+> eklenince `TWIN_FAULT_AFTER=3` yapın.
+
+## Arıza simülasyonu (demo)
+```bash
+python tools/publish_sample.py actuator_fault          # zone-A vanası arızalanır → bölge CRITICAL
+python tools/publish_sample.py actuator_fault__repair  # onarılır
+```
 
 ## Çalıştırma
 ```bash
@@ -34,13 +91,17 @@ Kural motoru hazır değilse komutu elle gönder:
 
 ## TODO
 - [x] Otomatik/Manuel mod (`Mode`, `AutoMode`, `ManualMode`)
-- [ ] 🛠️ Cihaz durumunu State sınıflarına çevirin: `OffState`, `OnState`, `FaultState`
-- [ ] `durationSec` dolunca aktüatörü otomatik OFF yap (şu an `tick()` içinde basit hali var, test et)
-- [ ] Komut doğrulama: ikiz üzerinden "bu komut mantıklı mı?" (örn. nem %90 iken vana ON → reddet + logla)
-- [ ] Aktüatör arıza simülasyonu (`FAULT`) ve sağlık hesabına etkisi
-- [ ] Sensör kopması: 30 sn veri gelmeyen sensörü `stale` işaretle
-- [ ] (Bonus) Basit fizik modeli: vana açıkken nem dakikada +x artar → simülatöre geri besleme
-- [ ] Reddedilen komut için alarm (`sera/alert/...`, ruleId: `twin-guard`) → dashboard'da görünsün
+- [x] Cihaz durumu State sınıflarında: `OffState`, `OnState`, `FaultState`
+- [x] `durationSec` dolunca otomatik OFF (testli)
+- [x] Komut zinciri (Chain of Responsibility): Güvenlik > Manuel > Otomatik (`twin/chain.py`)
+- [x] Güvenli durum: kör bölgede vana/dozaj kapanır
+- [x] Komut koruması: ikiz üzerinden "bu komut mantıklı mı?" (`twin/checks.py`)
+- [x] Sonuç doğrulama: açılan cihazın etkisi görüldü mü?
+- [x] Aktüatör arıza simülasyonu (`FAULT`) ve sağlık hesabına etkisi
+- [x] Sensör kopması: 30 sn veri gelmeyen sensör `staleSensors`
+- [x] Reddedilen komut / görülmeyen etki / arıza / susan sensör için alarm → dashboard'da görünür
+- [ ] (Bonus, simülatör tarafı) Basit fizik modeli: simülatör `sera/actuator/+/+/state` dinler,
+      vana açıkken nemi artırır vb. Bu gelince `TWIN_FAULT_AFTER=3` açılabilir.
 
 ## API ve dashboard'daki parçaların (API çekirdeği)
 - `modules/api/app/main.py`, `config.py`, `deps.py` — uygulama kurulumu, DI

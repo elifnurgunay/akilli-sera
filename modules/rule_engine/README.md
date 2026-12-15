@@ -60,7 +60,9 @@ Aynı aktüatörü isteyen aktif kurallardan `priority` değeri küçük olan ka
 - [x] `RuleRun` durumlarını State sınıflarına bölün (`IdleState`, `PendingState`, `ActiveState`) → `engine/rule_states.py`
 - [ ] 🛠️ Koşulları sınıflara çevirin (`AndCondition`, `Comparison`…) → Composite/Interpreter görünür olsun
 - [ ] Zaman penceresi operatörü: "son 60 sn ortalaması" (`window` alanı, şema PR'ı gerekir)
-- [x] Bayat sensör alarmı: `view.stale_sensors()` boş değilse INFO alarm (`RuleEngine.check_stale`, sensör başına bir kez)
+- [x] Bayat sensör alarmı: `view.stale_sensors()` boş değilse INFO alarm (`RuleEngine.check_stale`, sensör başına bir kez).
+  Varsayılan **kapalı**: susan sensörü dijital ikiz bildiriyor (`twin-stale`), panelde çift uyarı olmasın.
+  Açmak için `RULE_STALE_ALERTS=1`.
 - [x] Gecikme ölçümü: telemetri `ts` → komut `ts` farkını logla (hedef < 50 ms) (`engine/metrics.py`, dakikada bir özet)
 - [ ] Dashboard: Kurallar sayfasında JSON yerine alan alan form (`web/src/pages/RulesPage.jsx`)
 - [ ] (Bonus) Dijital ikizden `sera/twin/+/state` okuyup komut öncesi doğrulama

@@ -9,6 +9,7 @@ TWIN_STATE = ROOT + "/twin/{zone}/state"
 ALERT = ROOT + "/alert/{zone}"
 MODE = ROOT + "/mode/{zone}/{actuator_id}"          # Otomatik/Manuel mod (API -> ikiz), retained
 CONFIG_RULES = ROOT + "/config/rules"              # Kural seti (API -> kural motoru), retained
+FAULT = ROOT + "/fault/{zone}/{actuator_id}"       # Arıza simülasyonu (geliştirici aracı -> ikiz)
 
 # --- Abonelik wildcard'ları -------------------------------------------------
 TELEMETRY_ALL = ROOT + "/telemetry/#"
@@ -17,6 +18,7 @@ ACTUATOR_STATE_ALL = ROOT + "/actuator/+/+/state"
 TWIN_STATE_ALL = ROOT + "/twin/+/state"
 ALERT_ALL = ROOT + "/alert/#"
 MODE_ALL = ROOT + "/mode/#"
+FAULT_ALL = ROOT + "/fault/#"
 
 
 def telemetry(zone: str, type_: str, sensor_id: str) -> str:
@@ -41,6 +43,10 @@ def alert(zone: str) -> str:
 
 def mode(zone: str, actuator_id: str) -> str:
     return MODE.format(zone=zone, actuator_id=actuator_id)
+
+
+def fault(zone: str, actuator_id: str) -> str:
+    return FAULT.format(zone=zone, actuator_id=actuator_id)
 
 
 def zone_of_actuator(actuator_id: str) -> str:
@@ -68,6 +74,8 @@ def kind_of(topic: str) -> str:
         return "twin_state"
     if k == "mode":
         return "actuator_mode"
+    if k == "fault":
+        return "actuator_fault"
     if k == "config" and len(parts) > 2 and parts[2] == "rules":
         return "rule_set"
     return k

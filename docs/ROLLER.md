@@ -86,10 +86,13 @@ Ortak teknolojiler: **Python 3.11+, MQTT (Mosquitto), paho-mqtt 2.x, JSON Schema
 |---|---|---|
 | **Digital Twin** | Fiziksel seranın canlı bellek temsili | ✅ `twin/model.py` |
 | **State** (çalışma modu) | `AutoMode` sadece kural komutunu, `ManualMode` sadece kullanıcı komutunu kabul eder | ✅ `twin/model.py::Mode` |
-| **State** (cihaz durumu) | OFF / ON / FAULT | 🛠️ şu an `if/else` (`Actuator.apply`); `OffState`, `OnState`, `FaultState` yapın |
+| **State** (cihaz durumu) | OFF / ON / FAULT: arızalı cihaz komut işlemez, sadece onarımla çıkar | ✅ `twin/model.py::OffState, OnState, FaultState` |
+| **Chain of Responsibility** | Komut zinciri: Kör bölge → Arıza → Mantık kontrolü → Mod → Uygula (Güvenlik > Manuel > Otomatik) | ✅ `twin/chain.py` |
+| **Strategy** | Cihaz türüne göre koruma kuralı ve beklenen etki (`GUARDS`, `EFFECTS`) | ✅ `twin/checks.py` |
 | **Command** (alıcı) | Gelen komut `apply()` ile çalıştırılır; `commandId` ile izlenir | ✅ / 🛠️ undo |
 | **Composite** | `Greenhouse → Zone → Actuator` ağacı; sağlık ağaç boyunca toplanır | ✅ |
-| **Guard / Proxy** | Komut aktüatöre ulaşmadan mod kontrolünden geçer (API'de 409, ikizde ret) | ✅ mod kontrolü · 📝 "nem %90 iken vana açma" mantık kontrolü |
+| **Guard / Proxy** | Komut aktüatöre ulaşmadan mod, arıza ve mantık kontrolünden geçer (API'de 409, ikizde ret + alarm) | ✅ `twin/chain.py` |
+| **Fail-safe (güvenli durum)** | Bölge kör kalınca vana ve dozaj kapanır | ✅ `Greenhouse._safe_state` |
 | **Memento / Snapshot** | Retained mesajlarla yeniden başlayan ikiz durumu geri alır | ✅ / 📝 geri yükleme |
 | **Observer** + **Adapter** (köprü) | `MqttBus` MQTT olaylarını asyncio'ya, oradan WebSocket istemcilerine aktarır | ✅ `modules/api/app/bus.py` |
 | **Dependency Injection** | `create_app(settings, repos, bus)` — testte sahte nesne verilir | ✅ `app/main.py`, `app/deps.py` |
@@ -127,13 +130,13 @@ Ortak teknolojiler: **Python 3.11+, MQTT (Mosquitto), paho-mqtt 2.x, JSON Schema
 | Desen | Kişi 1 | Kişi 2 | Kişi 3 | Kişi 4 |
 |---|:-:|:-:|:-:|:-:|
 | Publish/Subscribe (Observer) | ✔ | ✔ | ✔ | ✔ |
-| Strategy | ✔ | ✔ | | |
+| Strategy | ✔ | ✔ | ✔ | |
 | Factory Method / Template Method | ✔ | | | |
 | Facade (`sera_common`, `api.js`) | ✔ | ortak | ortak | ortak |
 | Interpreter / Composite | ✔ (UI) | ✔ | ✔ | |
 | State | | ✔ (kural) | ✔ (mod, cihaz) | |
 | Command | | ✔ (üretir) | ✔ (çalıştırır) | ✔ (saklar) |
-| Chain of Responsibility / Hakem | | ✔ | | |
+| Chain of Responsibility / Hakem | | ✔ | ✔ | |
 | Memento / Snapshot | | | ✔ | |
 | Guard / Proxy | | | ✔ | |
 | Dependency Injection | | | ✔ | |
