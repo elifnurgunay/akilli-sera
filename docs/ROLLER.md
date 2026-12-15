@@ -61,12 +61,13 @@ Ortak teknolojiler: **Python 3.11+, MQTT (Mosquitto), paho-mqtt 2.x, JSON Schema
 | Desen | Nerede | Durum |
 |---|---|---|
 | **Rule Engine pattern** | Kurallar (veri) ile motor (kod) ayrı; yeni kural = yeni JSON | ✅ `engine/core.py` |
-| **Interpreter** + **Composite** | `all/any/not` + karşılaştırma küçük bir dil, `evaluate()` yorumlayıcısı; koşullar ağaç | ✅ `engine/evaluator.py` (🛠️ `AndCondition`, `Comparison` sınıflarıyla daha görünür olur) |
-| **State** | Her (kural, bölge) çifti bir durum makinesi: PASİF → BEKLİYOR (forSec) → AKTİF → (release) PASİF | ✅ `engine/core.py::RuleRun` (🛠️ durumları ayrı sınıflara bölün) |
-| **Strategy** | Operatörler (`<`, `>=`…) tablo ile seçilir (`OPS`) | ✅ |
+| **Interpreter** + **Composite** | `all/any/not` + karşılaştırma küçük bir dil; JSON koşul `parse()` ile ağaca çevrilir, her düğüm kendini değerlendirir ve açıklar | ✅ `engine/conditions.py` (`Comparison`, `AndCondition`, `OrCondition`, `NotCondition`) |
+| **State** | Her (kural, bölge) çifti bir durum makinesi: PASİF → BEKLİYOR (forSec) → AKTİF → (release) PASİF | ✅ `engine/rule_states.py` (`IdleState`, `PendingState`, `ActiveState`) |
+| **Strategy** | Operatörler (`<`, `>=`…) tablo ile seçilir (`OPS`) | ✅ `engine/conditions.py::Comparison` |
 | **Command** (üretici) | Tetiklenen kural bir komut mesajı üretir; çalıştıran dijital ikizdir | ✅ `engine/core.py::_emit` |
 | **Hakem / Chain of Responsibility** | Aynı aktüatörü isteyen aktif kurallardan önceliği yüksek olan kazanır | ✅ `engine/core.py::_arbitrate` |
 | **Observer** (hot reload) | `sera/config/rules` (retained) gelince motor kural setini değiştirir | ✅ `engine/main.py`, `RuleEngine.set_rules` |
+| **Observer** (geri besleme) | Cihaz durumunu (`sera/actuator/+/+/state`) dinler; AKTİF kuralın istediği durumda olmayan OTOMATİK cihaza komutu yeniden gönderir (örn. Manuel → Otomatik dönüşü) | ✅ `RuleEngine.on_actuator_state` |
 | **Pipes and Filters** | telemetri → filtre (quality/bayat) → durum → değerlendir → hakem → yayınla | ✅ `engine/state.py` + `core.py` |
 | **Repository** | `RuleRepository` / `EventRepository`: router SQL bilmez | ✅ `modules/api/app/repositories/rules.py`, `events.py` |
 

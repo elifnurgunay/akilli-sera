@@ -50,6 +50,12 @@ def main() -> None:
                 return
             log.info("kural seti güncellendi: %s", [r["id"] for r in engine.rules])
             return
+        if topics.kind_of(topic) == "actuator_state":
+            # Geri besleme: uygulanmamış komut varsa (örn. cihaz MANUAL'den OTOMATİK'e döndü) yeniden gönder
+            for out_topic, out in engine.on_actuator_state(msg):
+                publish_json(client, out_topic, out, qos=1)
+                log.info("↻ %s %s (%s)", out_topic, out["action"], out["source"]["reason"])
+            return
         before = engine.proc_latency.count
         for out_topic, out in engine.on_telemetry(msg):
             publish_json(client, out_topic, out, qos=1)
@@ -66,7 +72,8 @@ def main() -> None:
 
     last_summary = time.monotonic()
 
-    subscribe_json(client, [(topics.TELEMETRY_ALL, 0), (topics.CONFIG_RULES, 1)], handle)
+    subscribe_json(client, [(topics.TELEMETRY_ALL, 0), (topics.CONFIG_RULES, 1),
+                            (topics.ACTUATOR_STATE_ALL, 1)], handle)
     connect(client)
     client.loop_forever()
 

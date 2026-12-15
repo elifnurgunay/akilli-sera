@@ -11,6 +11,9 @@ Her (kural, zone) çifti küçük bir durum makinesidir (State deseni, bkz. rule
 Çakışma çözümü (hakem): bir aktüatörü aynı anda birden fazla AKTİF kural istiyorsa
 önceliği en yüksek olan (priority sayısı en küçük) yönetir. Güvenlik kuralları
 (örn. CO2 kritik) bu yüzden küçük priority değeriyle yazılır.
+
+Geri besleme: dijital ikizin cihaz durumları (sera/actuator/+/+/state) da dinlenir. AKTİF bir
+kuralın istediği durumda olmayan OTOMATİK cihaza komut yeniden gönderilir (on_actuator_state).
 """
 import logging
 import time
@@ -27,6 +30,7 @@ log = logging.getLogger("rule-engine.core")
 
 STALE_RULE_ID = "system-stale-sensor"   # bayat sensör alarmlarının ruleId'si (gerçek bir kural değil)
 STALE_CHECK_SEC = 5.0                   # bayat sensör taraması en fazla bu sıklıkta yapılır
+REASSERT_SEC = 30.0                     # aynı cihaza en fazla bu sıklıkta komut yeniden gönderilir
 
 
 class RuleEngine:
@@ -49,6 +53,10 @@ class RuleEngine:
         # zaten bildirilmiş sensörler (tekrar tekrar alarm üretmemek için)
         self._reported_stale: dict[str, set[str]] = {}
         self._last_stale_check: float | None = None
+        # Cihaz geri beslemesi: dijital ikizin yayınladığı son cihaz durumları ve son yeniden gönderim
+        self.actuators: dict[str, dict] = {}          # actuatorId -> son actuator_state mesajı
+        self._last_reassert: dict[str, float] = {}    # actuatorId -> son yeniden gönderim anı
+        self.reasserted = 0                           # toplam yeniden gönderilen komut sayısı
         self.set_rules(rules)
 
     # --- Observer: kural seti değişince (sera/config/rules) çağrılır --------------
@@ -77,6 +85,66 @@ class RuleEngine:
         if self.stale_alerts:
             out.extend(self.check_stale())
         return out
+
+    # --- Cihaz geri beslemesi (Observer: sera/actuator/+/+/state) -----------------------
+    def on_actuator_state(self, s: dict) -> list[tuple[str, dict]]:
+        """Dijital ikizden gelen cihaz durumu. Bir histerezisli kural bu cihazı AKTİF olarak
+        istiyor ama cihaz o durumda değilse komut yeniden gönderilir.
+
+        Neden gerekli? Kural tetiklenince komutu BİR KEZ gönderir ve AKTİF kalır. Komut uygulanmadıysa
+        (cihaz o an MANUAL'deydi, arızalıydı...) kural bunu bilmez; cihaz OTOMATİK'e dönse bile
+        sıcaklık düşene kadar yeni komut gitmezdi. İkiz mod değişince ve onarımdan sonra durum
+        yayınladığı için bu mesaj tam o anlarda gelir.
+
+        Yeniden gönderilmeyen durumlar: cihaz MANUAL'de (kullanıcı yönetir) veya FAULT'ta (önce
+        onarılmalı), cihazı isteyen aktif kural yok, cihaz zaten istenen durumda, son gönderimden
+        beri REASSERT_SEC geçmedi (ikiz komutu yine reddederse döngü olmasın)."""
+        aid = s["actuatorId"]
+        self.actuators[aid] = s
+        if s.get("mode", "AUTO") != "AUTO" or s["state"] == "FAULT":
+            return []
+        claims = self._claims.get(aid)
+        if not claims:
+            return []
+        rule_id = min(claims, key=claims.get)          # hakem: en öncelikli aktif kural
+        zone = topics.zone_of_actuator(aid)
+        want = self._wanted_command(rule_id, zone, aid)
+        if want is None or self._satisfied(want, s):
+            return []
+        now = self._clock()
+        last = self._last_reassert.get(aid)
+        if last is not None and now - last < REASSERT_SEC:
+            return []
+        self._last_reassert[aid] = now
+        self.reasserted += 1
+        reason = (f"yeniden gönderildi: cihaz {s['state']} (%{s.get('level', 0):g}), "
+                  f"{rule_id} hâlâ aktif")
+        log.info("yeniden gönderim: %s %s -> %s", aid, s["state"], want["action"])
+        return [self._command_msg(rule_id, zone, aid, want, reason, now_iso())]
+
+    def _wanted_command(self, rule_id: str, zone: str, aid: str) -> dict | None:
+        """Aktif kuralın bu cihaz için istediği komut (rule["then"] içinden)."""
+        rule = next((r for r in self.rules if r["id"] == rule_id), None)
+        if rule is None:
+            return None
+        for action in rule["then"]:
+            c = action.get("command")
+            if c and topics.actuator_id(zone, c["actuator"], c.get("index", 1)) == aid:
+                # Süreli komut (durationSec) süre bitince kendiliğinden kapanır; onu "uygulanmadı"
+                # sanıp tekrar açmak darbeli davranışı bozar, bu yüzden yeniden gönderilmez.
+                return None if "durationSec" in c else c
+        return None
+
+    @staticmethod
+    def _satisfied(c: dict, s: dict) -> bool:
+        """Cihazın şu anki durumu komutun istediğiyle aynı mı?"""
+        action = c["action"]
+        if action == "OFF" or (action == "SET" and c.get("level", 0) == 0):
+            return s["state"] == "OFF"
+        if s["state"] != "ON":
+            return False
+        wanted_level = 100 if action == "ON" else c.get("level")   # ikiz ON'u %100 uygular
+        return float(s.get("level", 0)) == float(wanted_level)
 
     # --- Gecikme ölçümü ----------------------------------------------------------------
     def _record_latency(self, t: dict, out: list[tuple[str, dict]], started: float) -> None:
@@ -143,20 +211,7 @@ class RuleEngine:
                 if not self._arbitrate(rule["id"], prio, aid, hysteresis="release" in rule,
                                        releasing=releasing):
                     continue
-                msg = {
-                    "schemaVersion": 1,
-                    "commandId": str(uuid.uuid4()),
-                    "actuatorId": aid,
-                    "zone": zone,
-                    "action": c["action"],
-                    "ts": ts,
-                    "source": {"ruleId": rule["id"], "reason": reason},
-                }
-                if "level" in c:
-                    msg["level"] = c["level"]
-                if "durationSec" in c:
-                    msg["durationSec"] = c["durationSec"]
-                msgs.append((topics.command(zone, aid), msg))
+                msgs.append(self._command_msg(rule["id"], zone, aid, c, reason, ts))
             elif "alert" in action:
                 a = action["alert"]
                 msgs.append((topics.alert(zone), {
@@ -170,6 +225,25 @@ class RuleEngine:
                     "ts": ts,
                 }))
         return msgs
+
+    @staticmethod
+    def _command_msg(rule_id: str, zone: str, aid: str, c: dict, reason: str,
+                     ts: str) -> tuple[str, dict]:
+        """Kuraldaki {"actuator", "action", "level"?, "durationSec"?} tanımından komut mesajı."""
+        msg = {
+            "schemaVersion": 1,
+            "commandId": str(uuid.uuid4()),
+            "actuatorId": aid,
+            "zone": zone,
+            "action": c["action"],
+            "ts": ts,
+            "source": {"ruleId": rule_id, "reason": reason},
+        }
+        if "level" in c:
+            msg["level"] = c["level"]
+        if "durationSec" in c:
+            msg["durationSec"] = c["durationSec"]
+        return topics.command(zone, aid), msg
 
     def _arbitrate(self, rule_id: str, prio: int, aid: str, hysteresis: bool, releasing: bool) -> bool:
         """Komut gönderilsin mi? Daha öncelikli bir kural bu aktüatörü yönetiyorsa hayır."""
