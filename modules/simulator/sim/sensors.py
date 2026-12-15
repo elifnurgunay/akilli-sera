@@ -1,5 +1,4 @@
 ﻿from sera_common import SENSOR_TYPES, ZONES, is_valid
-from sim.sensors import VirtualSensor
 
 
 def _build_fleet(zones, types, per_type):
