@@ -1,4 +1,4 @@
-"""Rapor indirme: CSV (10 dk'lık ortalamalar) ve PDF (özet). (Sahibi: Modül 4)"""
+"""Rapor indirme: CSV (10 dk'lık ortalamalar), PDF (özet) ve su/enerji tasarrufu (JSON). (Sahibi: Modül 4)"""
 import csv
 import io
 import os
@@ -14,6 +14,7 @@ from ..deps import Repos, get_repos
 router = APIRouter(prefix="/api/reports", tags=["reports"], dependencies=[Depends(require_admin)])
 MAX_SPAN = timedelta(days=31)
 LABELS = {"humidity": "Nem (%)", "temperature": "Sıcaklık (°C)", "co2": "CO2 (ppm)", "ph": "pH"}
+DEVICES = {"valve": "Sulama vanası", "fan": "Fan", "lamp": "Lamba", "doser": "Dozaj pompası"}
 
 
 def _period(start: datetime | None, end: datetime | None) -> tuple[datetime, datetime]:
@@ -39,6 +40,27 @@ def telemetry_csv(zone: str | None = Query(None, pattern=r"^zone-[A-Z]$"),
     # utf-8-sig: Excel Türkçe karakterleri doğru açsın
     return Response(buf.getvalue().encode("utf-8-sig"), media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.get("/savings")
+def savings(zone: str | None = Query(None, pattern=r"^zone-[A-Z]$"),
+            start: datetime | None = None, end: datetime | None = None,
+            repos: Repos = Depends(get_repos)) -> dict:
+    """Seçilen dönemde cihazların gerçek tüketimi ile sabit zamanlayıcı senaryosunun kıyası.
+    Tüketim oranları ölçüm değil varsayımdır (savings_settings tablosu)."""
+    start, end = _period(start, end)
+    rows = repos.history.savings(zone, start, end)
+    totals: dict[str, dict] = {}
+    for r in rows:
+        t = totals.setdefault(r["resource"], {"resource": r["resource"], "unit": r["unit"],
+                                              "actual": 0.0, "timer": 0.0})
+        t["actual"] += r["actual"]
+        t["timer"] += r["timer"]
+    for t in totals.values():
+        t["actual"], t["timer"] = round(t["actual"], 1), round(t["timer"], 1)
+        t["saved"] = round(t["timer"] - t["actual"], 1)
+        t["saved_pct"] = round(100 * t["saved"] / t["timer"], 1) if t["timer"] else None
+    return {"start": start, "end": end, "rows": rows, "totals": list(totals.values())}
 
 
 class _Pdf(FPDF):
@@ -109,6 +131,18 @@ def summary_pdf(request: Request, zone: str | None = Query(None, pattern=r"^zone
                  h["avg_humidity"] or "-", h["avg_ph"] or "-", h["hours_out_of_range"]], widths)
     if not harvests:
         pdf.row(["Bu dönemde hasat yok", "", "", "", "", "", ""], widths)
+    pdf.ln(4)
+
+    pdf.set_font(pdf.base, size=12)
+    pdf.cell(0, 8, pdf.txt("Su ve enerji (sabit zamanlayıcıya göre)"), new_x="LMARGIN", new_y="NEXT")
+    widths = [22, 38, 25, 30, 35, 35]
+    pdf.row(["Bölge", "Cihaz", "Açık (sa)", "Gerçek", "Zamanlayıcı", "Tasarruf"], widths, header=True)
+    for s in repos.history.savings(zone, start, end):
+        pct = f" (%{s['saved_pct']})" if s["saved_pct"] is not None else ""
+        pdf.row([s["zone"], DEVICES.get(s["kind"], s["kind"]), s["on_hours"], f"{s['actual']} {s['unit']}",
+                 f"{s['timer']} {s['unit']}", f"{s['saved']} {s['unit']}{pct}"], widths)
+    pdf.set_font(pdf.base, size=8)
+    pdf.cell(0, 6, pdf.txt("Tüketim oranları varsayımdır (savings_settings tablosu)."), new_x="LMARGIN", new_y="NEXT")
 
     name = f"sera-ozet-{zone or 'tum'}-{end:%Y%m%d}.pdf"
     return Response(bytes(pdf.output()), media_type="application/pdf",

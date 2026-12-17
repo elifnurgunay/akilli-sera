@@ -67,7 +67,13 @@ class FakeHistory:
     def summary(self, zone, start, end):
         return {"sensors": [{"zone": "zone-A", "type": "temperature", "avg": 24.1, "min": 23, "max": 31}],
                 "alerts": [{"severity": "WARNING", "n": 3}], "commands": {"by_rule": 5, "manual": 1}}
-
+    def savings(self, zone, start, end):
+        return [{"zone": "zone-A", "kind": "fan", "resource": "enerji", "unit": "kWh", "on_hours": 1.0,
+                 "actual": 0.6, "timer": 6.0, "saved": 5.4, "saved_pct": 90.0},
+                {"zone": "zone-A", "kind": "valve", "resource": "su", "unit": "L", "on_hours": 0.1,
+                 "actual": 60.0, "timer": 600.0, "saved": 540.0, "saved_pct": 90.0},
+                {"zone": "zone-B", "kind": "valve", "resource": "su", "unit": "L", "on_hours": 0.0,
+                 "actual": 0.0, "timer": 600.0, "saved": 600.0, "saved_pct": 100.0}]
 
 class FakeHarvests:
     def __init__(self):
