@@ -128,3 +128,15 @@ def test_reports_csv_and_pdf(ctx):
     assert r.status_code == 200 and r.content.startswith(b"%PDF")
     assert c.get("/api/reports/telemetry.csv?start=2026-01-01T00:00:00Z&end=2026-12-01T00:00:00Z"
                  ).status_code == 422                                         # 31 günden uzun
+
+
+def test_reports_savings_totals_and_validation(ctx):
+    c, _, _ = ctx
+    r = c.get("/api/reports/savings?zone=zone-A")
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["rows"]) == 3
+    su = next(t for t in body["totals"] if t["resource"] == "su")
+    assert su == {"resource": "su", "unit": "L", "actual": 60.0, "timer": 1200.0, "saved": 1140.0, "saved_pct": 95.0}
+    assert c.get("/api/reports/savings?zone=A;DROP").status_code == 422
+    assert c.get("/api/reports/savings?start=2026-01-01T00:00:00Z&end=2026-12-01T00:00:00Z").status_code == 422

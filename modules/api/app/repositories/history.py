@@ -60,3 +60,11 @@ class HistoryRepository:
                        count(*) FILTER (WHERE issued_by IS NOT NULL) AS manual
                 FROM commands WHERE ts >= %(start)s AND ts < %(end)s AND ({where})""", p).fetchone()
         return {"sensors": plain(sensors), "alerts": alerts, "commands": commands}
+
+    def savings(self, zone: str | None, start: datetime, end: datetime) -> list[dict]:
+        """Su/enerji tasarrufu: gerçek açık kalma süresi x tüketim, sabit zamanlayıcı senaryosuyla kıyas.
+        Hesap veritabanındaki savings_report() fonksiyonunda (Grafana da aynısını kullanır)."""
+        with self.pool.connection() as c:
+            rows = c.execute("SELECT * FROM savings_report(%(start)s, %(end)s, %(zone)s)",
+                             {"zone": zone, "start": start, "end": end}).fetchall()
+        return plain(rows)
