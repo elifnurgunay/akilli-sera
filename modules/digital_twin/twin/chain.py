@@ -12,6 +12,8 @@ Yeni bir kural (örn. bakım modu) eklemek için zincire bir halka eklemek yeter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from sera_common import ranges_of
+
 from . import checks
 
 if TYPE_CHECKING:
@@ -77,7 +79,7 @@ class SanityGuard(Handler):
 
     def handle(self, ctx):
         agg = ctx.gh.aggregates(ctx.act.zone)
-        reason = checks.guard(ctx.act.kind, ctx.cmd["action"], agg)
+        reason = checks.guard(ctx.act.kind, ctx.cmd["action"], agg, ranges_of(ctx.act.zone))
         if reason:
             return [ctx.gh.alert(ctx.act.zone, "twin-guard", "WARNING",
                                  f"{ctx.act.actuator_id}: {reason} (komut: {ctx.who})",
@@ -87,12 +89,37 @@ class SanityGuard(Handler):
 
 # --- Yetki halkası --------------------------------------------------------------------
 class ModeGate(Handler):
-    """MANUAL'de sadece kullanıcı, AUTO'da sadece kural motoru söz sahibidir (State deseni ile)."""
+    """MANUAL'de sadece kullanıcı, AUTO'da sadece kural motoru söz sahibidir (State deseni ile).
+    İstisna: MANUEL'deki cihaz bölgeyi hedef dışında bırakıyorsa kural devralır (Güvenlik > Manuel)."""
 
     def handle(self, ctx):
         if not ctx.act.accepts(ctx.cmd):
-            return []   # sahibi olmayan kaynaktan gelen komut: sessizce yok sayılır (log'a yazılır)
+            problem = self._must_take_over(ctx)
+            if problem is None:
+                return self._tell_user(ctx)
+            return ctx.gh.take_over(ctx.act, problem) + super().handle(ctx)
         return super().handle(ctx)
+
+
+    @staticmethod
+    def _must_take_over(ctx) -> str | None:
+        """Kural eşiği de aşıldıysa ve cihaz sorunu gidermiyorsa beklenmez: AUTO'ya alınıp komut uygulanır."""
+        if ctx.gh.manual_grace_sec <= 0 or "ruleId" not in ctx.cmd["source"] or ctx.cmd["action"] == "OFF":
+            return None
+        return checks.manual_problem(ctx.act.kind, ctx.act.state, ctx.act.level,
+                                     ctx.gh.aggregates(ctx.act.zone), ranges_of(ctx.act.zone))
+
+    @staticmethod
+    def _tell_user(ctx) -> Out:
+        """Cihaz MANUAL'de diye uygulanmayan kural komutunu, kural başına bir kez bildirir. Yoksa
+        panelde "vana açıldı" uyarısı çıkar ama vana kapalı durur ve nedeni anlaşılmaz."""
+        rule = ctx.cmd["source"].get("ruleId")
+        if rule is None or ctx.cmd["action"] == "OFF" or rule in ctx.act.muted_rules:
+            return []
+        ctx.act.muted_rules.add(rule)
+        return [ctx.gh.alert(ctx.act.zone, "twin-mode", "INFO",
+                             f"{ctx.act.actuator_id} MANUEL modda: '{rule}' komutu uygulanmadı. "
+                             "Kuralların yönetmesi için AUTO'ya alın.")]
 
 
 # --- Son halka ------------------------------------------------------------------------
@@ -101,8 +128,9 @@ class Execute(Handler):
 
     def handle(self, ctx):
         agg = ctx.gh.aggregates(ctx.act.zone)
+        was_on = ctx.act.state == "ON"
         ctx.act.apply(ctx.cmd, ctx.now)
-        ctx.gh.schedule_check(ctx.act, agg, ctx.cmd["commandId"], ctx.now)
+        ctx.gh.schedule_check(ctx.act, agg, ctx.cmd["commandId"], ctx.now, was_on)
         return [ctx.gh.state_msg(ctx.act)]
 
 

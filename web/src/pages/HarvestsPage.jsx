@@ -4,10 +4,12 @@ import { useEffect, useState } from 'react'
 import { api, ZONES } from '../api.js'
 
 const CROPS = { 'zone-A': 'Domates', 'zone-B': 'Marul', 'zone-C': 'Biber', 'zone-D': 'Çilek' }
-const today = () => new Date().toISOString().slice(0, 10)
-const monthAgo = () => new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10)
+const day = (ms) => new Date(ms).toLocaleDateString('sv-SE')      // yerel gün, YYYY-AA-GG
+const today = () => day(Date.now())
+const monthAgo = () => day(Date.now() - 30 * 864e5)
 const num = (v, d = 1) => (v === null || v === undefined ? '—' : (+v).toLocaleString('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d }))
-const dshort = (s) => new Date(s).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })
+const withUnit = (v, d, f) => (v === null || v === undefined ? '—' : f(num(v, d)))
+const dshort = (s) => new Date(s).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', timeZone: 'UTC' })  // UTC kaydedilir: gün kaymasın
 
 // Aynı bölgede en az iki hasat varsa son ikisini karşılaştırır (gerçek kayıtlardan)
 function compare(rows) {
@@ -18,7 +20,8 @@ function compare(rows) {
   if (!pairs.length) return null
   const [last, prev] = pairs.sort((a, b) => new Date(b[0].period_end) - new Date(a[0].period_end))[0]
   const dy = last.yield_kg - prev.yield_kg
-  return { last, prev, dy }
+  // İklim kıyası ancak iki dönemin de sensör verisi varsa anlamlıdır (veri yok ≠ "0 saat hedef dışı")
+  return { last, prev, dy, climate: !!(last.hours_with_data && prev.hours_with_data) }
 }
 
 export default function HarvestsPage() {
@@ -80,7 +83,7 @@ export default function HarvestsPage() {
       <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }}>
           <h2 className="section-title">Hasatlar ve dönem iklimi</h2>
-          <span className="hint">Hedef dışı süre: herhangi bir sensörün normal aralık dışında geçirdiği saat (sensör·saat)</span>
+          <span className="hint">Hedef dışı süre: herhangi bir sensörün ürünün hedef aralığı dışında geçirdiği saat (sensör·saat)</span>
         </div>
         <div className="table-box">
           <table className="t" style={{ minWidth: 960 }}>
@@ -99,11 +102,13 @@ export default function HarvestsPage() {
                     <td><b>{h.zone} · {h.crop}</b>{h.note && <div className="hint">{h.note}</div>}</td>
                     <td>{dshort(h.period_start)} – {dshort(h.period_end)}</td>
                     <td className="num"><b>{num(h.yield_kg)} kg</b></td>
-                    <td className="num">{num(h.avg_temperature)} °C</td>
-                    <td className="num">%{num(h.avg_humidity, 0)}</td>
-                    <td className="num">{num(h.avg_co2, 0)} ppm</td>
+                    <td className="num">{withUnit(h.avg_temperature, 1, (v) => `${v} °C`)}</td>
+                    <td className="num">{withUnit(h.avg_humidity, 0, (v) => `%${v}`)}</td>
+                    <td className="num">{withUnit(h.avg_co2, 0, (v) => `${v} ppm`)}</td>
                     <td className="num">{num(h.avg_ph, 2)}</td>
-                    <td><span className={`chip ${share >= 3 ? 'warn' : 'ok'}`}>{h.hours_out_of_range} sa</span> <span className="hint">%{share}</span></td>
+                    <td>{h.hours_with_data
+                      ? <><span className={`chip ${share >= 3 ? 'warn' : 'ok'}`}>{h.hours_out_of_range} sa</span> <span className="hint">%{share}</span></>
+                      : <span className="chip info">Sensör verisi yok</span>}</td>
                     <td><button className="btn danger-text sm" type="button" onClick={() => remove(h.id)}>Sil</button></td>
                   </tr>
                 )
@@ -119,9 +124,11 @@ export default function HarvestsPage() {
           <div className="dark">
             <small>{cmp.last.crop} · {dshort(cmp.prev.period_end)} → {dshort(cmp.last.period_end)}</small>
             <div className="big">
-              Verim {num(Math.abs(cmp.dy))} kg {cmp.dy >= 0 ? 'arttı' : 'düştü'}; hedef dışı süre {cmp.prev.hours_out_of_range} saatten {cmp.last.hours_out_of_range} saate {cmp.last.hours_out_of_range >= cmp.prev.hours_out_of_range ? 'çıktı' : 'indi'}.
+              Verim {num(Math.abs(cmp.dy))} kg {cmp.dy >= 0 ? 'arttı' : 'düştü'}{cmp.climate && `; hedef dışı süre ${cmp.prev.hours_out_of_range} saatten ${cmp.last.hours_out_of_range} saate ${cmp.last.hours_out_of_range >= cmp.prev.hours_out_of_range ? 'çıktı' : 'indi'}`}.
             </div>
-            <small>Ortalama sıcaklık {num(cmp.prev.avg_temperature)} °C → {num(cmp.last.avg_temperature)} °C</small>
+            <small>{cmp.climate
+              ? `Ortalama sıcaklık ${num(cmp.prev.avg_temperature)} °C → ${num(cmp.last.avg_temperature)} °C`
+              : 'Dönemlerden birinde sensör verisi yok; iklim kıyası yapılamıyor.'}</small>
           </div>
         )}
         <div className="light">

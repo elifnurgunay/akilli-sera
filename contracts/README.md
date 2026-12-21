@@ -32,10 +32,10 @@ Wildcard örnekleri: tüm telemetri `sera/telemetry/#`, sadece zone-A sıcaklık
 - **type** (sensör tipi) ve birimi:
   | type | unit | normal aralık |
   |---|---|---|
-  | `humidity` | `%` | 50–80 |
-  | `temperature` | `C` | 18–28 |
-  | `co2` | `ppm` | 400–1200 |
-  | `ph` | `pH` | 5.5–6.5 |
+  | `humidity` | `%` | A 60–80 · B 50–70 · C 65–85 · D 40–60 |
+  | `temperature` | `C` | A 18–26 · B 18–24 · C 18–25 · D 15–24 |
+  | `co2` | `ppm` | A, B 400–1000 · C 400–900 · D 400–1500 |
+  | `ph` | `pH` | A 5.5–6.1 · B 5.6–6.0 · C, D 5.5–6.0 |
 - **sensorId**: `{zone}-{type}-{3 haneli no}` → `zone-A-humidity-007`
 - **actuatorId**: `{zone}-{kind}-{2 haneli no}` → `zone-A-valve-01`
   - kind: `valve` (sulama vanası), `lamp` (büyüme lambası), `fan` (havalandırma), `doser` (pH dozaj pompası)

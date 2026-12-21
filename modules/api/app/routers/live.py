@@ -4,6 +4,8 @@ import contextlib
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
 
+from sera_common import ranges_of
+
 from ..auth import decode_token, require_admin
 from ..deps import Repos, get_bus, get_repos
 
@@ -12,8 +14,8 @@ router = APIRouter(prefix="/api", tags=["live"])
 
 @router.get("/zones", dependencies=[Depends(require_admin)])
 def zones(repos: Repos = Depends(get_repos), bus=Depends(get_bus)) -> list[dict]:
-    """Bölge adı/bitkisi (DB) + son ikiz görüntüsü (bellek)."""
-    return [z | {"twin": bus.live.twins.get(z["zone"])} for z in repos.zones.list()]
+    """Bölge adı/bitkisi (DB) + ürünün hedef aralıkları + son ikiz görüntüsü (bellek)."""
+    return [z | {"targets": ranges_of(z["zone"]), "twin": bus.live.twins.get(z["zone"])} for z in repos.zones.list()]
 
 
 @router.websocket("/ws")

@@ -19,3 +19,4 @@ Kararı değiştirmek için eskisini silmeyin; yeni ADR yazıp eskisinin durumun
 | [0012](0012-react-dashboard.md) | Ana arayüz React, Grafana opsiyonel | Kabul | Kişi 1 |
 | [0013](0013-histerezis-ve-oncelik.md) | Titreşim önleme (forSec + histerezis) ve öncelik hakemi | Kabul | Kişi 2 |
 | [0014](0014-verim-analizi-asamali.md) | Verim analizi: önce iklim kıyası, sonra ML | Kabul | Kişi 4 |
+| [0015](0015-urune-ozel-hedefler.md) | Hedef aralıkları ve varsayılan kurallar ürüne özel | Kabul | Herkes |

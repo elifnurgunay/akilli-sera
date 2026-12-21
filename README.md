@@ -107,15 +107,16 @@ Dashboard ↔ API sözleşmesi OpenAPI'dir (`/docs`). Bu sayede:
 ## Uçtan uca kabul testi (Definition of Done)
 1. `python tools/make_env.py && SIM_SCENARIO=heatwave docker compose up --build`
 2. http://localhost:8080 → giriş yap → 4 bölge kartı canlı güncelleniyor
-3. ~40 sn içinde bölgelerin çoğunda sıcaklık 32°C'yi geçer; geçen bölgede **10 sn sonra** fan %80 açılır, sağ altta uyarı çıkar (tek komut, titreşim yok)
-4. Bir fanı **Manuel**'e al → Aç/Kapat/% çalışır; kural motoru o fana dokunamaz. **Otomatik**'e geri al.
-5. Kurallar sayfasında `heat-fan-on` eşiğini 30 yap → kural motoru yeniden başlatılmadan yeni eşikle çalışır
+3. ~1 dk içinde bütün bölgelerde sıcaklık ürünün hedefini geçer; geçen bölgede **10 sn sonra** fan %80 açılır, sağ altta uyarı çıkar (tek komut, titreşim yok)
+4. Bir fanı **Manuel**'e al → Aç/Kapat/% çalışır; kural motoru o fana dokunamaz. **Otomatik**'e geri al: fan kapanır, gerekirse kural yeniden açar.
+5. Kurallar sayfasında `cilek-sicaklik-yuksek` eşiğini 23 yap → kural motoru yeniden başlatılmadan yeni eşikle çalışır
 6. Olaylar sayfasında kural ve manuel komutlar kaynaklarıyla görünür; Geçmiş grafiği dolar
 7. Hasat ekle → iklim ortalamaları yanında görünür; Raporlar'dan CSV ve PDF iner
 
 ## Roller, Tasarım Desenleri ve Mimari Kararlar
 - [`docs/ROLLER.md`](docs/ROLLER.md): kişi başına teknolojiler, desenler, dosyalar ve **kullanmadığımız desenler + nedenleri**
 - [`docs/adr/`](docs/adr/README.md): mimari karar kayıtları (neden MQTT, neden TimescaleDB, manuel mod nerede, histerezis…)
+- [`docs/URUN-DEGERLERI.md`](docs/URUN-DEGERLERI.md): domates, marul, biber ve çilek için hedef değerler, kaynakları ve kurallar
 - [`docs/kullanim-rehberi.pdf`](docs/kullanim-rehberi.pdf): kurulum ve dashboard kullanım rehberi
 - [`docs/DEGISIKLIKLER.md`](docs/DEGISIKLIKLER.md): ilk sürüme göre yapılan değişiklikler
 - [`docs/SONARQUBE.md`](docs/SONARQUBE.md): SonarQube ile kod kalitesi taraması (bulut veya yerel)

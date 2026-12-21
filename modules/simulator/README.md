@@ -22,12 +22,12 @@ pytest
 Broker yoksa `--dry-run` ile çalış. Çıktının doğru olduğunu `sera_common.validate` testleri garanti eder.
 
 ## TODO
-- [ ] Sensör başına gerçekçi gürültü + yavaş sürüklenme (random walk) — `sim/sensors.py`
-- [x] Senaryolar: `drought`, `heatwave`, `ph_drift` (basit halleri)
-- [ ] Senaryolar: `co2_spike`, `sensor_fault` (sensör susar → kural motorunun bayat veri filtresi test edilir)
+- [x] Sensör başına gürültü ve yavaş değişim (birinci derece gecikme) — `sim/sensors.py`
+- [x] Senaryolar: `normal`, `drought`, `humid`, `heatwave`, `heat_extreme`, `cold`, `ph_drift`, `ph_low`, `co2_high`, `co2_low`, `demo` (sunum: her bölgede bir kural)
+- [ ] Senaryo: `sensor_fault` (sensör susar → kural motorunun bayat veri filtresi test edilir)
 - [ ] 🛠️ Senaryoları `Scenario` soyut sınıfına çevirin (Strategy daha görünür olsun)
-- [ ] Gün/gece döngüsü (sıcaklık ve CO2 için sinüs)
-- [ ] Aktüatör geri beslemesi: vana ON → nem yükselsin, fan ON → sıcaklık düşsün
+- [x] Gün/gece döngüsü (sıcaklık ve nem için sinüs; bir gün `SIM_DAY_SEC`=600 sn)
+- [x] Aktüatör geri beslemesi: vana → nem, fan → sıcaklık + CO2, dozaj → pH, lamba → sıcaklık (kademeli)
 - [ ] Ara sıra bozuk veri (`quality: "fault"`, uç değer) üret → kural motorunun dayanıklılığını test et
 - [ ] Yük testi: 4 zone × 4 tip × 25 sensör = 400 sensör, saniyede 1 mesaj
 

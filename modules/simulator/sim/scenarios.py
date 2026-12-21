@@ -1,117 +1,107 @@
-"""Senaryolar: sensör filosuna zamanla artan sapmalar uygular.
+"""Senaryolar (Strategy deseni): iklimin hangi yöne kayacağını söyler.
 
-Her senaryo `apply(fleet, tick)` fonksiyonudur. tick = kaçıncı adım.
+Her senaryo `apply(fleet, tick)` fonksiyonudur ve sadece `sensor.offset` (hedef sapma) yazar.
+Değerin oraya ne hızda gideceği ve cihazların etkisi sensors.py'dedir; böylece vana, fan, lamba ve
+dozaj her senaryoda aynı fiziğe göre çalışır.
+
+Ürünlerin hedefleri farklı olduğu için sapmalar "hedef aralığının yarısı" cinsinden de verilebilir:
+_half(-2.0) nemi her üründe alt sınırın bir o kadar daha altına iter.
 """
 from collections.abc import Callable
 
 from .sensors import VirtualSensor
 
 Scenario = Callable[[list[VirtualSensor], int], None]
-ActuatorMap = dict[str, dict[str, dict]]
+Shift = Callable[[VirtualSensor], float]
 
 
-def _is_actuator_active(
-    zone_actuators: ActuatorMap | None,
-    zone: str,
-    keywords: tuple[str, ...],
-) -> float:
-    """Belirtilen bölgede anahtar kelimelere uyan açık aktüatörlerin 0.0-1.0 arası etkisini döndürür."""
-    if not zone_actuators:
-        return 0.0
-
-    actuators = zone_actuators.get(zone, {})
-    if not actuators:
-        return 0.0
-
-    strength = 0.0
-    for act_id, act_state in actuators.items():
-        if not isinstance(act_state, dict):
-            continue
-        if str(act_state.get("state", "")).upper() != "ON":
-            continue
-
-        name = str(act_state.get("actuatorId") or act_id).lower()
-        if any(kw in name for kw in keywords):
-            raw_level = act_state.get("level", 100)
-            try:
-                level_factor = max(0.0, min(float(raw_level), 100.0)) / 100.0
-            except (TypeError, ValueError):
-                level_factor = 1.0
-            strength = max(strength, level_factor)
-
-    return strength
+def _half(k: float) -> Shift:
+    """Hedef aralığının yarısının k katı kadar sapma (±1 = tam sınır)."""
+    return lambda s: k * (s.target[1] - s.target[0]) / 2
 
 
-def normal(
-    fleet: list[VirtualSensor],
-    tick: int,
-    zone_actuators: ActuatorMap | None = None,
-) -> None:
+def _to(value: float) -> Shift:
+    """Bölge ortalamasını verilen değere götüren sapma."""
+    return lambda s: value - sum(s.target) / 2
+
+
+def _push(fleet: list[VirtualSensor], targets: dict[str, float | Shift], zone: str | None = None) -> None:
+    """zone'daki (None = tüm bölgeler) sensörlere tür -> hedef sapma uygular."""
+    for s in fleet:
+        if s.type in targets and zone in (None, s.zone):
+            shift = targets[s.type]
+            s.offset = shift(s) if callable(shift) else shift
+
+
+def normal(fleet: list[VirtualSensor], tick: int) -> None:
+    """Her şey hedef aralıkta."""
     for s in fleet:
         s.offset = 0.0
 
 
-def drought(
-    fleet: list[VirtualSensor],
-    tick: int,
-    zone: str = "zone-A",
-    zone_actuators: ActuatorMap | None = None,
-) -> None:
-    """Nem düşer, sıcaklık artar → 'nem < 40 VE sıcaklık > 30' kuralını tetiklemeli."""
-    ramp = min(tick / 30, 1.0)  # ~30 adımda tam etki
-    cooling_factor = _is_actuator_active(
-        zone_actuators, zone, ("valve", "irr", "humid", "mist")
-    )
-    # Aktüatör açıksa sapmayı en fazla %60 sönümle
-    damping = 1.0 - (0.60 * cooling_factor)
-
-    for s in fleet:
-        if s.zone != zone:
-            continue
-        if s.type == "humidity":
-            s.offset = -30 * ramp * damping
-        elif s.type == "temperature":
-            s.offset = +8 * ramp * damping
+def drought(fleet: list[VirtualSensor], tick: int, zone: str | None = "zone-A") -> None:
+    """Nem hedefin altına iner → <ürün>-nem-dusuk (vana)."""
+    _push(fleet, {"humidity": _half(-2.0), "temperature": 2.0}, zone)
 
 
-def heatwave(
-    fleet: list[VirtualSensor],
-    tick: int,
-    zone_actuators: ActuatorMap | None = None,
-) -> None:
-    """Tüm zone'larda sıcaklık ~+10°C, CO2 hafif artar → fan kuralı (histerezis) tetiklenmeli."""
-    ramp = min(tick / 40, 1.0)
-
-    # Fanın soğutması burada anlık uygulanmaz: sensors.py'de her adımda kademeli artar
-    # (anlık sönüm sıcaklığı tek adımda ~5°C düşürüp fanı sürekli aç-kapa yaptırıyordu).
-    for s in fleet:
-        if s.type == "temperature":
-            s.offset = +10 * ramp
-        elif s.type == "co2":
-            s.offset = +150 * ramp
+def humid(fleet: list[VirtualSensor], tick: int, zone: str | None = None) -> None:
+    """Nem hedefin üstüne çıkar → <ürün>-nem-yuksek (fan %80)."""
+    _push(fleet, {"humidity": _half(1.5)}, zone)
 
 
-def ph_drift(
-    fleet: list[VirtualSensor],
-    tick: int,
-    zone: str = "zone-B",
-    zone_actuators: ActuatorMap | None = None,
-) -> None:
-    """Bir zone'da pH yavaşça ~7.5'e kayar → dozaj pompası kuralı tetiklenmeli."""
-    ramp = min(tick / 60, 1.0)
-    dose_factor = _is_actuator_active(
-        zone_actuators, zone, ("pump", "dose", "ph", "acid", "base")
-    )
-    damping = 1.0 - (0.60 * dose_factor)
+def heatwave(fleet: list[VirtualSensor], tick: int, zone: str | None = None) -> None:
+    """Sıcaklık 10°C artar → <ürün>-sicaklik-yuksek (fan %80)."""
+    _push(fleet, {"temperature": 10.0}, zone)
 
-    for s in fleet:
-        if s.zone == zone and s.type == "ph":
-            s.offset = +1.5 * ramp * damping
+
+def heat_extreme(fleet: list[VirtualSensor], tick: int, zone: str | None = None) -> None:
+    """Sıcaklık 20°C artar: fan %80 yetmez → <ürün>-sicaklik-kritik (fan %100, kritik uyarı)."""
+    _push(fleet, {"temperature": 20.0}, zone)
+
+
+def cold(fleet: list[VirtualSensor], tick: int, zone: str | None = None) -> None:
+    """Sıcaklık 6°C düşer → <ürün>-sicaklik-dusuk (ısı veren lamba)."""
+    _push(fleet, {"temperature": -6.0}, zone)
+
+
+def ph_drift(fleet: list[VirtualSensor], tick: int, zone: str | None = "zone-B") -> None:
+    """pH yavaşça 1 birim yükselir → <ürün>-ph-aralik-disi (dozaj 10 sn)."""
+    _push(fleet, {"ph": 1.0}, zone)
+
+
+def ph_low(fleet: list[VirtualSensor], tick: int, zone: str | None = "zone-B") -> None:
+    """pH yavaşça 1 birim düşer → aynı kural, ters yön."""
+    _push(fleet, {"ph": -1.0}, zone)
+
+
+def co2_high(fleet: list[VirtualSensor], tick: int, zone: str | None = "zone-C") -> None:
+    """CO2 hedefin üstüne çıkar → <ürün>-co2-yuksek (fan %60)."""
+    _push(fleet, {"co2": _half(1.8), "temperature": 1.0}, zone)
+
+
+def co2_low(fleet: list[VirtualSensor], tick: int, zone: str | None = "zone-C") -> None:
+    """Bitkiler kapalı serada CO2'yi tüketir → <ürün>-co2-dusuk (temiz hava için fan %60)."""
+    _push(fleet, {"co2": _to(320.0), "temperature": 1.0}, zone)
+
+
+def demo(fleet: list[VirtualSensor], tick: int) -> None:
+    """Sunum: her bölgede bir sorun. Domates kuraklık, marul pH, biber CO2, çilek sıcak hava."""
+    drought(fleet, tick, "zone-A")
+    ph_drift(fleet, tick, "zone-B")
+    co2_high(fleet, tick, "zone-C")
+    heatwave(fleet, tick, "zone-D")
 
 
 SCENARIOS: dict[str, Scenario] = {
     "normal": normal,
     "drought": drought,
+    "humid": humid,
     "heatwave": heatwave,
+    "heat_extreme": heat_extreme,
+    "cold": cold,
     "ph_drift": ph_drift,
+    "ph_low": ph_low,
+    "co2_high": co2_high,
+    "co2_low": co2_low,
+    "demo": demo,
 }

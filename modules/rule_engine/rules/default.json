@@ -1,68 +1,34 @@
 [
-  {
-    "id": "co2-critical",
-    "description": "GÜVENLİK: CO2 > 1500 ppm ise fan tam güç + kritik alarm; 1200 altına inince kapat",
-    "enabled": true,
-    "zone": "*",
-    "priority": 5,
-    "cooldownSec": 30,
-    "when": { "sensor": "co2", "op": ">", "value": 1500 },
-    "release": { "sensor": "co2", "op": "<", "value": 1200 },
-    "then": [
-      { "command": { "actuator": "fan", "action": "ON" } },
-      { "alert": { "severity": "CRITICAL", "message": "CO2 kritik seviyede, fan tam güçte" } }
-    ],
-    "onRelease": [
-      { "command": { "actuator": "fan", "action": "OFF" } },
-      { "alert": { "severity": "INFO", "message": "CO2 normale döndü" } }
-    ]
-  },
-  {
-    "id": "drought-open-valve",
-    "description": "Nem < %40 VE sıcaklık > 30°C ise sulama vanasını 120 sn aç (darbeli sulama)",
-    "enabled": true,
-    "zone": "*",
-    "priority": 10,
-    "cooldownSec": 60,
-    "when": { "all": [
-      { "sensor": "humidity", "op": "<", "value": 40 },
-      { "sensor": "temperature", "op": ">", "value": 30 }
-    ]},
-    "then": [
-      { "command": { "actuator": "valve", "action": "ON", "durationSec": 120 } },
-      { "alert": { "severity": "WARNING", "message": "Kuraklık: nem düşük ve sıcaklık yüksek, vana açıldı" } }
-    ]
-  },
-  {
-    "id": "heat-fan-on",
-    "description": "Sıcaklık 10 sn boyunca > 32°C ise fan %80; 29°C altına inince kapat (histerezis)",
-    "enabled": true,
-    "zone": "*",
-    "priority": 20,
-    "cooldownSec": 60,
-    "forSec": 10,
-    "when": { "sensor": "temperature", "op": ">", "value": 32 },
-    "release": { "sensor": "temperature", "op": "<", "value": 29 },
-    "then": [
-      { "command": { "actuator": "fan", "action": "SET", "level": 80 } },
-      { "alert": { "severity": "WARNING", "message": "Sıcaklık yüksek, fan açıldı" } }
-    ],
-    "onRelease": [ { "command": { "actuator": "fan", "action": "OFF" } } ]
-  },
-  {
-    "id": "ph-out-of-range",
-    "description": "pH 5.5-6.5 dışına çıkarsa dozaj pompası 10 sn + alarm",
-    "enabled": true,
-    "zone": "*",
-    "priority": 30,
-    "cooldownSec": 120,
-    "when": { "any": [
-      { "sensor": "ph", "op": "<", "value": 5.5 },
-      { "sensor": "ph", "op": ">", "value": 6.5 }
-    ]},
-    "then": [
-      { "command": { "actuator": "doser", "action": "ON", "durationSec": 10 } },
-      { "alert": { "severity": "WARNING", "message": "pH aralık dışında" } }
-    ]
-  }
+  {"id": "domates-sicaklik-kritik", "description": "Domates: 29°C üstü verime zarar verir, fan tam güç", "enabled": true, "zone": "zone-A", "priority": 5, "cooldownSec": 30, "forSec": 0, "when": {"sensor": "temperature", "op": ">", "value": 29}, "release": {"sensor": "temperature", "op": "<", "value": 26}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 100}}, {"alert": {"severity": "CRITICAL", "message": "Domates: sıcaklık kritik, fan tam güçte"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "domates-sicaklik-yuksek", "description": "Domates hedefi en çok 26°C: fan %80, 24°C altında kapat", "enabled": true, "zone": "zone-A", "priority": 10, "cooldownSec": 30, "forSec": 10, "when": {"sensor": "temperature", "op": ">", "value": 26}, "release": {"sensor": "temperature", "op": "<", "value": 24}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 80}}, {"alert": {"severity": "WARNING", "message": "Domates: sıcaklık yüksek, fan açılıyor"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "domates-sicaklik-dusuk", "description": "Domates hedefi en az 18°C: ısı veren lamba, 19°C üstünde kapat", "enabled": true, "zone": "zone-A", "priority": 10, "cooldownSec": 30, "forSec": 10, "when": {"sensor": "temperature", "op": "<", "value": 18}, "release": {"sensor": "temperature", "op": ">", "value": 19}, "then": [{"command": {"actuator": "lamp", "action": "ON"}}, {"alert": {"severity": "WARNING", "message": "Domates: sıcaklık düşük, lamba ısıtıyor"}}], "onRelease": [{"command": {"actuator": "lamp", "action": "OFF"}}]},
+  {"id": "domates-nem-dusuk", "description": "Domates hedefi en az %60 nem: vana 45 sn", "enabled": true, "zone": "zone-A", "priority": 10, "cooldownSec": 60, "when": {"sensor": "humidity", "op": "<", "value": 60}, "then": [{"command": {"actuator": "valve", "action": "ON", "durationSec": 45}}, {"alert": {"severity": "WARNING", "message": "Domates: nem düşük, sulama başlıyor"}}]},
+  {"id": "domates-nem-yuksek", "description": "Domates hedefi en çok %80 nem: fan %80, %76 altında kapat", "enabled": true, "zone": "zone-A", "priority": 15, "cooldownSec": 30, "forSec": 10, "when": {"all": [{"sensor": "humidity", "op": ">", "value": 80}, {"sensor": "temperature", "op": ">", "value": 18}]}, "release": {"sensor": "humidity", "op": "<", "value": 76}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 80}}, {"alert": {"severity": "WARNING", "message": "Domates: nem yüksek, fan açılıyor"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "domates-co2-yuksek", "description": "Domates hedefi en çok 1000 ppm CO2: fan %60, 900 altında kapat", "enabled": true, "zone": "zone-A", "priority": 20, "cooldownSec": 30, "forSec": 10, "when": {"sensor": "co2", "op": ">", "value": 1000}, "release": {"sensor": "co2", "op": "<", "value": 900}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 60}}, {"alert": {"severity": "WARNING", "message": "Domates: CO2 yüksek, fan açılıyor"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "domates-co2-dusuk", "description": "Domates: CO2 350 ppm altında (dış havanın altı), temiz hava için fan %60", "enabled": true, "zone": "zone-A", "priority": 40, "cooldownSec": 30, "forSec": 10, "when": {"sensor": "co2", "op": "<", "value": 350}, "release": {"sensor": "co2", "op": ">", "value": 375}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 60}}, {"alert": {"severity": "WARNING", "message": "Domates: CO2 düşük, havalandırılıyor"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "domates-ph-aralik-disi", "description": "Domates hedefi pH 5.5-6.1: dozaj 10 sn", "enabled": true, "zone": "zone-A", "priority": 30, "cooldownSec": 60, "when": {"any": [{"sensor": "ph", "op": "<", "value": 5.5}, {"sensor": "ph", "op": ">", "value": 6.1}]}, "then": [{"command": {"actuator": "doser", "action": "ON", "durationSec": 10}}, {"alert": {"severity": "WARNING", "message": "Domates: pH hedef dışında, dozaj yapılıyor"}}]},
+  {"id": "marul-sicaklik-kritik", "description": "Marul: 28°C üstü verime zarar verir, fan tam güç", "enabled": true, "zone": "zone-B", "priority": 5, "cooldownSec": 30, "forSec": 0, "when": {"sensor": "temperature", "op": ">", "value": 28}, "release": {"sensor": "temperature", "op": "<", "value": 24}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 100}}, {"alert": {"severity": "CRITICAL", "message": "Marul: sıcaklık kritik, fan tam güçte"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "marul-sicaklik-yuksek", "description": "Marul hedefi en çok 24°C: fan %80, 22°C altında kapat", "enabled": true, "zone": "zone-B", "priority": 10, "cooldownSec": 30, "forSec": 10, "when": {"sensor": "temperature", "op": ">", "value": 24}, "release": {"sensor": "temperature", "op": "<", "value": 22}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 80}}, {"alert": {"severity": "WARNING", "message": "Marul: sıcaklık yüksek, fan açılıyor"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "marul-sicaklik-dusuk", "description": "Marul hedefi en az 18°C: ısı veren lamba, 19°C üstünde kapat", "enabled": true, "zone": "zone-B", "priority": 10, "cooldownSec": 30, "forSec": 10, "when": {"sensor": "temperature", "op": "<", "value": 18}, "release": {"sensor": "temperature", "op": ">", "value": 19}, "then": [{"command": {"actuator": "lamp", "action": "ON"}}, {"alert": {"severity": "WARNING", "message": "Marul: sıcaklık düşük, lamba ısıtıyor"}}], "onRelease": [{"command": {"actuator": "lamp", "action": "OFF"}}]},
+  {"id": "marul-nem-dusuk", "description": "Marul hedefi en az %50 nem: vana 45 sn", "enabled": true, "zone": "zone-B", "priority": 10, "cooldownSec": 60, "when": {"sensor": "humidity", "op": "<", "value": 50}, "then": [{"command": {"actuator": "valve", "action": "ON", "durationSec": 45}}, {"alert": {"severity": "WARNING", "message": "Marul: nem düşük, sulama başlıyor"}}]},
+  {"id": "marul-nem-yuksek", "description": "Marul hedefi en çok %70 nem: fan %80, %66 altında kapat", "enabled": true, "zone": "zone-B", "priority": 15, "cooldownSec": 30, "forSec": 10, "when": {"all": [{"sensor": "humidity", "op": ">", "value": 70}, {"sensor": "temperature", "op": ">", "value": 18}]}, "release": {"sensor": "humidity", "op": "<", "value": 66}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 80}}, {"alert": {"severity": "WARNING", "message": "Marul: nem yüksek, fan açılıyor"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "marul-co2-yuksek", "description": "Marul hedefi en çok 1000 ppm CO2: fan %60, 900 altında kapat", "enabled": true, "zone": "zone-B", "priority": 20, "cooldownSec": 30, "forSec": 10, "when": {"sensor": "co2", "op": ">", "value": 1000}, "release": {"sensor": "co2", "op": "<", "value": 900}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 60}}, {"alert": {"severity": "WARNING", "message": "Marul: CO2 yüksek, fan açılıyor"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "marul-co2-dusuk", "description": "Marul: CO2 350 ppm altında (dış havanın altı), temiz hava için fan %60", "enabled": true, "zone": "zone-B", "priority": 40, "cooldownSec": 30, "forSec": 10, "when": {"sensor": "co2", "op": "<", "value": 350}, "release": {"sensor": "co2", "op": ">", "value": 375}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 60}}, {"alert": {"severity": "WARNING", "message": "Marul: CO2 düşük, havalandırılıyor"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "marul-ph-aralik-disi", "description": "Marul hedefi pH 5.6-6: dozaj 10 sn", "enabled": true, "zone": "zone-B", "priority": 30, "cooldownSec": 60, "when": {"any": [{"sensor": "ph", "op": "<", "value": 5.6}, {"sensor": "ph", "op": ">", "value": 6}]}, "then": [{"command": {"actuator": "doser", "action": "ON", "durationSec": 10}}, {"alert": {"severity": "WARNING", "message": "Marul: pH hedef dışında, dozaj yapılıyor"}}]},
+  {"id": "biber-sicaklik-kritik", "description": "Biber: 27°C üstü verime zarar verir, fan tam güç", "enabled": true, "zone": "zone-C", "priority": 5, "cooldownSec": 30, "forSec": 0, "when": {"sensor": "temperature", "op": ">", "value": 27}, "release": {"sensor": "temperature", "op": "<", "value": 25}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 100}}, {"alert": {"severity": "CRITICAL", "message": "Biber: sıcaklık kritik, fan tam güçte"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "biber-sicaklik-yuksek", "description": "Biber hedefi en çok 25°C: fan %80, 23°C altında kapat", "enabled": true, "zone": "zone-C", "priority": 10, "cooldownSec": 30, "forSec": 10, "when": {"sensor": "temperature", "op": ">", "value": 25}, "release": {"sensor": "temperature", "op": "<", "value": 23}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 80}}, {"alert": {"severity": "WARNING", "message": "Biber: sıcaklık yüksek, fan açılıyor"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "biber-sicaklik-dusuk", "description": "Biber hedefi en az 18°C: ısı veren lamba, 19°C üstünde kapat", "enabled": true, "zone": "zone-C", "priority": 10, "cooldownSec": 30, "forSec": 10, "when": {"sensor": "temperature", "op": "<", "value": 18}, "release": {"sensor": "temperature", "op": ">", "value": 19}, "then": [{"command": {"actuator": "lamp", "action": "ON"}}, {"alert": {"severity": "WARNING", "message": "Biber: sıcaklık düşük, lamba ısıtıyor"}}], "onRelease": [{"command": {"actuator": "lamp", "action": "OFF"}}]},
+  {"id": "biber-nem-dusuk", "description": "Biber hedefi en az %65 nem: vana 45 sn", "enabled": true, "zone": "zone-C", "priority": 10, "cooldownSec": 60, "when": {"sensor": "humidity", "op": "<", "value": 65}, "then": [{"command": {"actuator": "valve", "action": "ON", "durationSec": 45}}, {"alert": {"severity": "WARNING", "message": "Biber: nem düşük, sulama başlıyor"}}]},
+  {"id": "biber-nem-yuksek", "description": "Biber hedefi en çok %85 nem: fan %80, %81 altında kapat", "enabled": true, "zone": "zone-C", "priority": 15, "cooldownSec": 30, "forSec": 10, "when": {"all": [{"sensor": "humidity", "op": ">", "value": 85}, {"sensor": "temperature", "op": ">", "value": 18}]}, "release": {"sensor": "humidity", "op": "<", "value": 81}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 80}}, {"alert": {"severity": "WARNING", "message": "Biber: nem yüksek, fan açılıyor"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "biber-co2-yuksek", "description": "Biber hedefi en çok 900 ppm CO2: fan %60, 800 altında kapat", "enabled": true, "zone": "zone-C", "priority": 20, "cooldownSec": 30, "forSec": 10, "when": {"sensor": "co2", "op": ">", "value": 900}, "release": {"sensor": "co2", "op": "<", "value": 800}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 60}}, {"alert": {"severity": "WARNING", "message": "Biber: CO2 yüksek, fan açılıyor"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "biber-co2-dusuk", "description": "Biber: CO2 350 ppm altında (dış havanın altı), temiz hava için fan %60", "enabled": true, "zone": "zone-C", "priority": 40, "cooldownSec": 30, "forSec": 10, "when": {"sensor": "co2", "op": "<", "value": 350}, "release": {"sensor": "co2", "op": ">", "value": 375}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 60}}, {"alert": {"severity": "WARNING", "message": "Biber: CO2 düşük, havalandırılıyor"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "biber-ph-aralik-disi", "description": "Biber hedefi pH 5.5-6: dozaj 10 sn", "enabled": true, "zone": "zone-C", "priority": 30, "cooldownSec": 60, "when": {"any": [{"sensor": "ph", "op": "<", "value": 5.5}, {"sensor": "ph", "op": ">", "value": 6}]}, "then": [{"command": {"actuator": "doser", "action": "ON", "durationSec": 10}}, {"alert": {"severity": "WARNING", "message": "Biber: pH hedef dışında, dozaj yapılıyor"}}]},
+  {"id": "cilek-sicaklik-kritik", "description": "Çilek: 27°C üstü verime zarar verir, fan tam güç", "enabled": true, "zone": "zone-D", "priority": 5, "cooldownSec": 30, "forSec": 0, "when": {"sensor": "temperature", "op": ">", "value": 27}, "release": {"sensor": "temperature", "op": "<", "value": 24}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 100}}, {"alert": {"severity": "CRITICAL", "message": "Çilek: sıcaklık kritik, fan tam güçte"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "cilek-sicaklik-yuksek", "description": "Çilek hedefi en çok 24°C: fan %80, 22°C altında kapat", "enabled": true, "zone": "zone-D", "priority": 10, "cooldownSec": 30, "forSec": 10, "when": {"sensor": "temperature", "op": ">", "value": 24}, "release": {"sensor": "temperature", "op": "<", "value": 22}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 80}}, {"alert": {"severity": "WARNING", "message": "Çilek: sıcaklık yüksek, fan açılıyor"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "cilek-sicaklik-dusuk", "description": "Çilek hedefi en az 15°C: ısı veren lamba, 16°C üstünde kapat", "enabled": true, "zone": "zone-D", "priority": 10, "cooldownSec": 30, "forSec": 10, "when": {"sensor": "temperature", "op": "<", "value": 15}, "release": {"sensor": "temperature", "op": ">", "value": 16}, "then": [{"command": {"actuator": "lamp", "action": "ON"}}, {"alert": {"severity": "WARNING", "message": "Çilek: sıcaklık düşük, lamba ısıtıyor"}}], "onRelease": [{"command": {"actuator": "lamp", "action": "OFF"}}]},
+  {"id": "cilek-nem-dusuk", "description": "Çilek hedefi en az %40 nem: vana 45 sn", "enabled": true, "zone": "zone-D", "priority": 10, "cooldownSec": 60, "when": {"sensor": "humidity", "op": "<", "value": 40}, "then": [{"command": {"actuator": "valve", "action": "ON", "durationSec": 45}}, {"alert": {"severity": "WARNING", "message": "Çilek: nem düşük, sulama başlıyor"}}]},
+  {"id": "cilek-nem-yuksek", "description": "Çilek hedefi en çok %60 nem: fan %80, %56 altında kapat", "enabled": true, "zone": "zone-D", "priority": 15, "cooldownSec": 30, "forSec": 10, "when": {"all": [{"sensor": "humidity", "op": ">", "value": 60}, {"sensor": "temperature", "op": ">", "value": 15}]}, "release": {"sensor": "humidity", "op": "<", "value": 56}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 80}}, {"alert": {"severity": "WARNING", "message": "Çilek: nem yüksek, fan açılıyor"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "cilek-co2-yuksek", "description": "Çilek hedefi en çok 1500 ppm CO2: fan %60, 1400 altında kapat", "enabled": true, "zone": "zone-D", "priority": 20, "cooldownSec": 30, "forSec": 10, "when": {"sensor": "co2", "op": ">", "value": 1500}, "release": {"sensor": "co2", "op": "<", "value": 1400}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 60}}, {"alert": {"severity": "WARNING", "message": "Çilek: CO2 yüksek, fan açılıyor"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "cilek-co2-dusuk", "description": "Çilek: CO2 350 ppm altında (dış havanın altı), temiz hava için fan %60", "enabled": true, "zone": "zone-D", "priority": 40, "cooldownSec": 30, "forSec": 10, "when": {"sensor": "co2", "op": "<", "value": 350}, "release": {"sensor": "co2", "op": ">", "value": 375}, "then": [{"command": {"actuator": "fan", "action": "SET", "level": 60}}, {"alert": {"severity": "WARNING", "message": "Çilek: CO2 düşük, havalandırılıyor"}}], "onRelease": [{"command": {"actuator": "fan", "action": "OFF"}}]},
+  {"id": "cilek-ph-aralik-disi", "description": "Çilek hedefi pH 5.5-6: dozaj 10 sn", "enabled": true, "zone": "zone-D", "priority": 30, "cooldownSec": 60, "when": {"any": [{"sensor": "ph", "op": "<", "value": 5.5}, {"sensor": "ph", "op": ">", "value": 6}]}, "then": [{"command": {"actuator": "doser", "action": "ON", "durationSec": 10}}, {"alert": {"severity": "WARNING", "message": "Çilek: pH hedef dışında, dozaj yapılıyor"}}]}
 ]

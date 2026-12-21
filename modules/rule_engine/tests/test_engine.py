@@ -27,7 +27,7 @@ def test_evaluator_all_any_not():
 def test_drought_opens_valve_once_with_cooldown():
     clock = [0.0]
     eng = RuleEngine(RULES, clock=lambda: clock[0])
-    eng.on_telemetry(tele("zone-A", "temperature", 31))
+    eng.on_telemetry(tele("zone-A", "temperature", 24))
     out = eng.on_telemetry(tele("zone-A", "humidity", 35))
     cmds = [m for t, m in out if t.startswith("sera/command/")]
     assert [c["actuatorId"] for c in cmds] == ["zone-A-valve-01"]
@@ -35,14 +35,14 @@ def test_drought_opens_valve_once_with_cooldown():
     # cooldown içinde tekrar tetiklenmez
     assert eng.on_telemetry(tele("zone-A", "humidity", 34)) == []
     clock[0] = 61
-    eng.on_telemetry(tele("zone-A", "temperature", 31))  # 30 sn'den eski okuma bayat sayılır
     assert eng.on_telemetry(tele("zone-A", "humidity", 34))
 
 
 def test_other_zone_unaffected():
     eng = RuleEngine(RULES)
-    eng.on_telemetry(tele("zone-A", "temperature", 31))
-    assert eng.on_telemetry(tele("zone-B", "humidity", 35)) == []
+    assert eng.on_telemetry(tele("zone-B", "humidity", 55)) == []       # marul için normal
+    out = eng.on_telemetry(tele("zone-A", "humidity", 55))                # aynı değer domates için düşük
+    assert {m["zone"] for _, m in out} == {"zone-A"}
 
 
 def test_sample_drought_stream_triggers_valve():
@@ -103,8 +103,9 @@ def test_higher_priority_rule_owns_actuator():
     eng = RuleEngine([heat, safety], clock=lambda: clock[0])
     assert fan_cmds(eng.on_telemetry(tele("zone-A", "temperature", 41))) == ["SET"]  # sadece güvenlik
     assert eng.suppressed == 1                                                       # heat bastırıldı
-    # güvenlik bırakıldı ama heat hâlâ aktif -> fan kapanmaz
-    assert fan_cmds(eng.on_telemetry(tele("zone-A", "temperature", 34))) == []
+    # güvenlik bırakıldı ama heat hâlâ aktif -> fan kapanmaz, heat'in istediği güce iner
+    out = eng.on_telemetry(tele("zone-A", "temperature", 34))
+    assert fan_cmds(out) == ["SET"] and out[0][1]["level"] == 80 and is_valid("command", out[0][1])
     # heat de bırakılınca kapanır
     assert fan_cmds(eng.on_telemetry(tele("zone-A", "temperature", 28))) == ["OFF"]
 
@@ -131,5 +132,5 @@ def test_set_rules_hot_reload_and_disabled_rules():
 
 
 def test_default_rules_have_hysteresis_for_fans():
-    by_id = {r["id"]: r for r in RULES}
-    assert "release" in by_id["heat-fan-on"] and "release" in by_id["co2-critical"]
+    fans = [r for r in RULES if r["then"][0]["command"]["actuator"] == "fan"]
+    assert fans and all("release" in r for r in fans)

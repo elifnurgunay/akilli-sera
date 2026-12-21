@@ -8,7 +8,8 @@ from app.main import create_app, seed_rules
 from tests.fakes import SETTINGS, FakeBus, FakeRules, make_repos
 
 SEED = Path(__file__).resolve().parents[2] / "rule_engine" / "rules"
-RULE = json.loads((SEED / "default.json").read_text(encoding="utf-8"))[2]   # heat-fan-on
+SEED_RULES = json.loads((SEED / "default.json").read_text(encoding="utf-8"))
+RULE = SEED_RULES[1]      # domates-sicaklik-yuksek
 
 
 @pytest.fixture
@@ -41,11 +42,11 @@ def test_rule_crud_publishes_rule_set(ctx):
     assert c.post("/api/rules", json=new).status_code == 201
     topic, msg, retain = bus.published[-1]
     assert topic == "sera/config/rules" and retain
-    assert {r["id"] for r in msg["rules"]} == {"heat-fan-on", "frost-lamp"}
+    assert {r["id"] for r in msg["rules"]} == {RULE["id"], "frost-lamp"}
     assert c.post("/api/rules", json=new).status_code == 409                 # aynı id
     assert c.put("/api/rules/frost-lamp", json=new | {"enabled": False}).status_code == 200
     assert c.delete("/api/rules/frost-lamp").status_code == 204
-    assert [r["id"] for r in bus.published[-1][1]["rules"]] == ["heat-fan-on"]
+    assert [r["id"] for r in bus.published[-1][1]["rules"]] == [RULE["id"]]
 
 
 def test_invalid_rule_rejected_with_reason(ctx):
@@ -59,9 +60,9 @@ def test_invalid_rule_rejected_with_reason(ctx):
 def test_seed_rules_only_when_empty():
     repo = FakeRules()
     seed_rules(repo, str(SEED))
-    assert len(repo.list()) == 4
+    assert len(repo.list()) == len(SEED_RULES)
     seed_rules(repo, str(SEED))
-    assert len(repo.list()) == 4
+    assert len(repo.list()) == len(SEED_RULES)
 
 
 # --- Manuel kontrol (Modül 3) --------------------------------------------------------------
@@ -85,6 +86,7 @@ def test_zones_include_live_twin(ctx):
     bus.live.apply("twin_state", {"zone": "zone-A", "actuators": {}, "health": "OK"})
     (z,) = c.get("/api/zones").json()
     assert z["crop"] == "Domates" and z["twin"]["health"] == "OK"
+    assert z["targets"]["temperature"] == [18.0, 26.0]            # ürünün hedefi panele buradan gider
 
 
 def test_websocket_requires_token_and_sends_snapshot(ctx):

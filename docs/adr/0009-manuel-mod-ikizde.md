@@ -18,3 +18,10 @@ Her aktüatörün bir **modu** vardır: `AUTO` (sadece kural komutları uygulan�
 ## Sonuçlar
 + Tek karar noktası (ikiz) → tutarlılık. Retained mesaj sayesinde ikiz yeniden başlasa da mod korunur.
 − Kullanıcı MANUAL'de bırakırsa kurallar o cihazı hiç yönetmez → dashboard'da mod rozeti belirgin gösterilir.
+
+## Güncelleme (22.12.2026): Güvenlik > Manuel
+MANUAL'de unutulan cihaz bölgeyi hedef dışında bırakabiliyordu. İkiz artık bunu izler (`_watch_manual`):
+değeri düzeltecek cihaz kapalıysa ya da açık unutulan cihaz değeri hedefin öbür tarafına itiyorsa uyarır,
+`TWIN_MANUAL_GRACE_SEC` (20 sn) içinde düzelmezse cihazı AUTO'ya alır. Bu, reddedilen "zaman aşımlı manuel"
+seçeneği değildir: değerler hedefteyken ya da kullanıcı doğru cihazı açmışken MANUAL süresiz kalır.
+AUTO'ya dönen cihaz kapalıdan başlar; aktif kural varsa kural motoru yeniden açar.

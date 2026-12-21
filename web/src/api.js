@@ -53,10 +53,10 @@ export function liveSocketUrl() {
 }
 
 export const SENSORS = {
-  temperature: { label: 'Sıcaklık', unit: '°C', range: [18, 28] },
-  humidity: { label: 'Nem', unit: '%', range: [50, 80] },
-  co2: { label: 'CO₂', unit: 'ppm', range: [400, 1200] },
-  ph: { label: 'pH', unit: '', range: [5.5, 6.5] },
+  temperature: { label: 'Sıcaklık', unit: '°C' },
+  humidity: { label: 'Nem', unit: '%' },
+  co2: { label: 'CO₂', unit: 'ppm' },
+  ph: { label: 'pH', unit: '' },
 }
 export const ACTUATORS = { valve: 'Sulama vanası', fan: 'Fan', lamp: 'Büyüme lambası', doser: 'pH dozaj pompası' }
 export const ZONES = ['zone-A', 'zone-B', 'zone-C', 'zone-D']

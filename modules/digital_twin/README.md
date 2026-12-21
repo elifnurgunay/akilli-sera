@@ -19,7 +19,7 @@ Sıra, öncelik hiyerarşisinin kendisidir: **Güvenlik > Manuel > Otomatik**.
 komut ─► BlindZoneGuard  bölge kör mü? (vana/dozaj) ──── evet ─► reddet + WARNING (twin-safety)  ┐
          FaultGuard      cihaz arızalı mı? ───────────── evet ─► reddet + CRITICAL (twin-guard)  │ GÜVENLİK
          SanityGuard     komut mantıklı mı? ──────────── hayır ─► reddet + WARNING (twin-guard)  ┘
-         ModeGate        MANUAL: kullanıcı, AUTO: kural ─ değil ─► sessizce yok say (log)          YETKİ
+         ModeGate        MANUAL: kullanıcı, AUTO: kural ─ değil ─► yok say, bir kez bildir          YETKİ
          Execute         uygula, durumu yayınla, doğrulamayı zamanla
                            ▼  TWIN_VERIFY_SEC sonra
                          etki görüldü mü? ──────────────── hayır ─► WARNING (twin-verify)
@@ -38,7 +38,7 @@ Bir bölgenin **hiçbir** sensöründen `TWIN_STALE_SEC` boyunca veri gelmezse b
 |---|---|---|
 | Vana | Tüm nem sensörleri ≥ %80 | Nem en az +2 artar |
 | Fan | Tüm sıcaklıklar < 18°C **ve** CO₂ < 1200 | Sıcaklık ya da CO₂ en az 0,5 düşer |
-| Dozaj | Tüm pH sensörleri 5,5–6,5 arasında | pH hedefe (6,0) en az 0,1 yaklaşır |
+| Dozaj | Tüm pH sensörleri ürünün hedef aralığında | pH hedefin ortasına en az 0,1 yaklaşır |
 | Lamba | — (ışık sensörü yok) | — |
 
 Koruma ortalamaya değil min/max'a bakar: kural motoru tek bir sensör eşik dışına çıkınca tetiklenir,
@@ -82,7 +82,10 @@ pytest
 | `MANUAL` | `source.user` | `source.ruleId` |
 
 MANUAL'e geçince kuralın başlattığı süre sayacı iptal edilir. Mod `sera/mode/...` retained olduğu için
-ikiz yeniden başlasa da korunur. Ayrıntı: `docs/adr/0009-manuel-mod-ikizde.md`.
+ikiz yeniden başlasa da korunur.
+
+**Manuel gözetim (`twin-manual`):** MANUEL'deki cihaz bölgeyi hedef dışında bırakırsa ikiz uyarır, 20 sn
+(`TWIN_MANUAL_GRACE_SEC`) içinde düzelmezse cihazı AUTO'ya alır. Kullanıcı doğru cihazı açmışsa karışmaz. Ayrıntı: `docs/adr/0009-manuel-mod-ikizde.md`.
 
 ## Başkalarına bağımlı mısın? Hayır.
 Kural motoru hazır değilse komutu elle gönder:

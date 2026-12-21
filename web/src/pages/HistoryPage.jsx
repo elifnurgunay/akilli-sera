@@ -15,8 +15,12 @@ export default function HistoryPage() {
   const [q, setQ] = useState({ zone: 'zone-A', type: 'temperature', range: '24h' })
   const [data, setData] = useState([])
   const [error, setError] = useState('')
+  const [targets, setTargets] = useState({})           // zone -> { sensör: [alt, üst] }
+  useEffect(() => {
+    api('/api/zones').then((zs) => setTargets(Object.fromEntries(zs.map((z) => [z.zone, z.targets])))).catch((e) => setError(e.message))
+  }, [])
   const s = SENSORS[q.type]
-  const [lo, hi] = s.range
+  const [lo, hi] = targets[q.zone]?.[q.type] || [Number.NaN, Number.NaN]
 
   useEffect(() => {
     setError('')
@@ -68,7 +72,7 @@ export default function HistoryPage() {
           <h2 className="section-title">{s.label}{s.unit ? ` (${s.unit})` : ''} · {q.zone} · son {RANGES[q.range][0]}</h2>
           <div className="legend">
             <span><i />Ortalama</span><span><i style={{ opacity: 0.35, height: 10 }} />En düşük–en yüksek</span>
-            <span><i className="band" />Hedef aralık {lo}–{hi}{s.unit ? ` ${s.unit}` : ''}</span>
+            <span><i className="band" />Hedef aralık {Number.isFinite(lo) ? `${lo}–${hi}` : '…'}{s.unit ? ` ${s.unit}` : ''}</span>
           </div>
         </div>
         {data.length ? (
@@ -78,7 +82,7 @@ export default function HistoryPage() {
               <XAxis dataKey="t" type="number" domain={['dataMin', 'dataMax']} scale="time" tickFormatter={fmtX}
                 stroke="#4A5F72" tick={{ fontSize: 13 }} tickLine={false} axisLine={{ stroke: '#DCE6D8' }} minTickGap={40} tickMargin={10} height={36} />
               <YAxis stroke="#4A5F72" tick={{ fontSize: 13 }} tickLine={false} axisLine={false} width={56} domain={['auto', 'auto']} />
-              <ReferenceArea y1={lo} y2={hi} fill="#EDF7BD" fillOpacity={0.9} ifOverflow="extendDomain" />
+              {Number.isFinite(lo) && <ReferenceArea y1={lo} y2={hi} fill="#EDF7BD" fillOpacity={0.9} ifOverflow="extendDomain" />}
               <Tooltip labelFormatter={(t) => new Date(t).toLocaleString('tr-TR')}
                 formatter={(v, n) => [Array.isArray(v) ? `${v[0]} – ${v[1]}` : v, n === 'band' ? 'En düşük–en yüksek' : 'Ortalama']}
                 contentStyle={{ borderRadius: 12, border: '1px solid #DCE6D8' }} />

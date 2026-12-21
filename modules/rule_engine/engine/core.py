@@ -210,6 +210,8 @@ class RuleEngine:
                 aid = topics.actuator_id(zone, c["actuator"], c.get("index", 1))
                 if not self._arbitrate(rule["id"], prio, aid, hysteresis="release" in rule,
                                        releasing=releasing):
+                    if releasing:            # cihaz kapanmadı: sıradaki aktif kuralın istediği güce getir
+                        msgs.extend(self._hand_over(zone, aid, ts))
                     continue
                 msgs.append(self._command_msg(rule["id"], zone, aid, c, reason, ts))
             elif "alert" in action:
@@ -225,6 +227,15 @@ class RuleEngine:
                     "ts": ts,
                 }))
         return msgs
+
+    def _hand_over(self, zone: str, aid: str, ts: str) -> list[tuple[str, dict]]:
+        """Güçlü kural bıraktı ama başka aktif kural cihazı istiyor (kritik sıcaklık %100 -> yüksek sıcaklık %80)."""
+        claims = self._claims[aid]
+        rule_id = min(claims, key=claims.get)
+        want = self._wanted_command(rule_id, zone, aid)
+        if want is None:
+            return []
+        return [self._command_msg(rule_id, zone, aid, want, f"devraldı: {rule_id} hâlâ aktif", ts)]
 
     @staticmethod
     def _command_msg(rule_id: str, zone: str, aid: str, c: dict, reason: str,

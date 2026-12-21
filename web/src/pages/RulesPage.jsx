@@ -105,8 +105,12 @@ const Num = ({ label, value, onChange, step = 'any', min }) => (
 const SENSOR_OPTS = Object.fromEntries(Object.entries(SENSORS).map(([k, v]) => [k, `${v.label}${v.unit ? ` (${v.unit})` : ''}`]))
 const ZONE_OPTS = { '*': 'Tüm bölgeler', ...Object.fromEntries(ZONES.map((z) => [z, z])) }
 
+const CROPS = { 'zone-A': 'Domates', 'zone-B': 'Marul', 'zone-C': 'Biber', 'zone-D': 'Çilek' }
+const FILTERS = [['', 'Hepsi'], ...ZONES.map((z) => [z, CROPS[z]])]
+
 export default function RulesPage() {
   const [rules, setRules] = useState([])
+  const [zone, setZone] = useState('')          // liste filtresi; '*' kuralları her bölgede görünür
   const [sel, setSel] = useState(null)          // { original: id | null, form, json, mode: 'form' | 'json' }
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -169,7 +173,12 @@ export default function RulesPage() {
 
       <div className="rules-wrap">
         <section className="rule-list" aria-label="Kural listesi">
-          {rules.map((r) => {
+          <div className="seg" role="group" aria-label="Ürüne göre filtrele" style={{ alignSelf: 'flex-start' }}>
+            {FILTERS.map(([k, label]) => (
+              <button key={k} type="button" aria-pressed={zone === k} onClick={() => setZone(k)}>{label}</button>
+            ))}
+          </div>
+          {rules.filter((r) => !zone || r.zone === zone || r.zone === '*').map((r) => {
             const crit = r.then?.some((a) => a.alert?.severity === 'CRITICAL')
             return (
               <button key={r.id} type="button" className={`rule-item ${r.enabled ? '' : 'off'}`}

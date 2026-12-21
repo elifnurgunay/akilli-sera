@@ -4,7 +4,7 @@ import { api, download, ZONES } from '../api.js'
 import { IconDoc, IconDownload, IconTable } from '../components/Icons.jsx'
 
 const CROPS = { 'zone-A': 'Domates', 'zone-B': 'Marul', 'zone-C': 'Biber', 'zone-D': 'Çilek' }
-const day = (d) => d.toISOString().slice(0, 10)
+const day = (d) => d.toLocaleDateString('sv-SE')      // yerel gün, YYYY-AA-GG (gece yarısından sonra dünü göstermesin)
 const QUICK = [['1', 'Son 24 saat'], ['7', 'Son 7 gün'], ['30', 'Son 30 gün']]
 const DEVICES = { valve: 'Sulama vanası', fan: 'Fan', lamp: 'Lamba', doser: 'Dozaj pompası' }
 const RESOURCES = { su: 'Su', enerji: 'Enerji' }
@@ -96,7 +96,7 @@ export default function ReportsPage() {
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
           <div>
             <h2 className="section-title">Su ve enerji tasarrufu</h2>
-            <div className="hint">Vana ve fanın seçilen dönemde gerçekten açık kaldığı süre, her gün sabit saatlerde çalışan
+            <div className="hint">Vana ve fanın, sistemin çalıştığı sürede gerçekten açık kaldığı zaman, her gün sabit saatlerde çalışan
               zamanlayıcılı bir serayla karşılaştırılır. Saatlik tüketim değerleri ölçüm değil varsayımdır.</div>
           </div>
           <button className="btn" type="button" disabled={tooLong || !!busy} onClick={calcSavings}>

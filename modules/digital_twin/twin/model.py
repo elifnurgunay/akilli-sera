@@ -1,10 +1,11 @@
 """Seranın bellek içi temsili (Digital Twin).
 
-Greenhouse → Zone → (sensör okumaları, Actuator). İkiz üç iş yapar:
+Greenhouse → Zone → (sensör okumaları, Actuator). İkizin işleri:
 1. Canlı durumu tutar (sensörlerin son değerleri, cihazların açık/kapalı/arızalı hali).
 2. Komutları uygular — önce güvenlik, sonra mod (MANUAL/AUTO) zincirinden geçirir (chain.py).
 3. Sonucu doğrular — cihaz açıldıktan bir süre sonra beklenen etki görüldü mü?
-4. Güvenli durum — bölge kör kalırsa (sensör verisi yok) vana ve dozaj pompasını kendisi kapatır.
+4. Manuel gözetim — MANUEL'deki cihaz bölgeyi hedef dışında bırakırsa uyarır, düzelmezse AUTO'ya alır.
+5. Güvenli durum — bölge kör kalırsa (sensör verisi yok) vana ve dozaj pompasını kendisi kapatır.
 Reddedilen komutlar, görülmeyen etkiler, arızalar ve susan sensörler sera/alert/{zone}'a yazılır.
 """
 import logging
@@ -12,7 +13,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
-from sera_common import ACTUATOR_KINDS, NORMAL_RANGES, now_iso, topics
+from sera_common import ACTUATOR_KINDS, now_iso, ranges_of, topics
 
 from . import checks
 from .chain import CommandContext, default_chain
@@ -111,6 +112,8 @@ class Actuator:
     off_at: float | None = None  # monotonic zaman; durationSec için
     mode: Mode = field(default_factory=lambda: MODES["AUTO"])
     failed_checks: int = 0       # art arda doğrulanamayan komut sayısı
+    takeover_at: float | None = None   # MANUEL'de hedef dışı: bu anda AUTO'ya alınacak
+    muted_rules: set[str] = field(default_factory=set)   # MANUAL'de bildirilmiş (yok sayılan) kurallar
 
     @property
     def state(self) -> str:      # "ON" | "OFF" | "FAULT" (mesajlarda kullanılan ad)
@@ -121,9 +124,16 @@ class Actuator:
         return self.actuator_id.split("-")[2]
 
     def set_mode(self, name: str) -> None:
+        was_manual = self.mode.name == "MANUAL"
         self.mode = MODES[name]
+        self.muted_rules.clear()
+        self.takeover_at = None
         if name == "MANUAL":
             self.off_at = None  # kullanıcı devraldı: kuralın başlattığı süre sayacı iptal
+        elif was_manual:
+            # Kullanıcının açık bıraktığı cihazı kapatacak bir kural olmayabilir (vana saatlerce akardı).
+            # Kapalıdan başlanır; cihazı isteyen aktif kural varsa kural motoru durumu görüp yeniden açar.
+            self.power = self.power.turn_off(self)
 
     def accepts(self, cmd: dict) -> bool:
         """Bu komut bu modda bu cihaza ait mi? (Reddedilirse alarm üretilmez, sadece log.)"""
@@ -145,7 +155,7 @@ class Actuator:
         elif action == "SET":
             level = float(cmd.get("level", 0))
             self.power = self.power.turn_on(self, level) if level > 0 else self.power.turn_off(self)
-        self.last_command_id = cmd["commandId"]
+        self.last_command_id, self.takeover_at = cmd["commandId"], None   # yeni komut: uyarı sayacı baştan
         self.off_at = now + cmd["durationSec"] if cmd.get("durationSec") and self.state == "ON" else None
         return True
 
@@ -221,7 +231,7 @@ class Zone:
             return "CRITICAL"   # hiçbir sensörden taze veri yok: sera kör
         worst = "WARNING" if stale else "OK"
         for type_, a in agg.items():
-            lo, hi = NORMAL_RANGES[type_]
+            lo, hi = ranges_of(self.name)[type_]
             span = hi - lo
             if a["avg"] < lo - span * 0.5 or a["avg"] > hi + span * 0.5:
                 return "CRITICAL"
@@ -253,17 +263,21 @@ class PendingCheck:
 
 class Greenhouse:
     def __init__(self, zones: list[str], clock=time.monotonic, stale_sec: float = 30.0,
-                 verify_sec: float = 60.0, fault_after: int = 0, forget_sec: float = 600.0) -> None:
+                 verify_sec: float = 60.0, fault_after: int = 0, forget_sec: float = 600.0,
+                 manual_grace_sec: float = 20.0) -> None:
         """
         stale_sec:   bu kadar saniye veri göndermeyen sensör "susmuş" sayılır
         verify_sec:  cihaz açıldıktan kaç sn sonra etkisine bakılır (0 = doğrulama kapalı)
         fault_after: art arda bu kadar doğrulama başarısız olursa cihaz FAULT olur (0 = kapalı)
         forget_sec:  bu kadar susan sensör takipten çıkarılır
+        manual_grace_sec: MANUEL'deki cihaz bölgeyi hedef dışında bırakırsa uyarıdan bu kadar sn sonra
+                     AUTO'ya alınır (kullanıcıya düzeltme süresi; 0 = kapalı)
         """
         self.zones = {z: Zone(z) for z in zones}
         self._clock = clock
         self.stale_sec, self.verify_sec = stale_sec, verify_sec
         self.fault_after, self.forget_sec = fault_after, forget_sec
+        self.manual_grace_sec = manual_grace_sec
         self._pending: dict[str, PendingCheck] = {}     # actuatorId -> bekleyen kontrol
         self._stale_reported: dict[str, set[str]] = {z: set() for z in zones}
         self._blind: set[str] = set()                    # şu an kör olan bölgeler
@@ -282,9 +296,16 @@ class Greenhouse:
         z = self.zones[zone]
         return any(z.sensors.values()) and not self.aggregates(zone)
 
-    def schedule_check(self, act: Actuator, agg: dict, command_id: str, now: float) -> None:
-        """Açılan cihazın etkisini verify_sec sonra kontrol etmek üzere not al."""
-        self._pending.pop(act.actuator_id, None)   # yeni komut eski kontrolü geçersiz kılar
+    def schedule_check(self, act: Actuator, agg: dict, command_id: str, now: float,
+                       was_on: bool = False) -> None:
+        """Açılan cihazın etkisini verify_sec sonra kontrol etmek üzere not al.
+
+        was_on: cihaz komuttan önce de açıktı. Bekleyen kontrol korunur: darbeli kural her dakika
+        yeni ON gönderir, sayaç her seferinde sıfırlansa etki hiç kontrol edilmezdi. Etkisi zaten
+        doğrulanmış açık cihaz için de yeni kontrol başlatılmaz (değer artık değişmeyebilir)."""
+        if was_on and act.state == "ON" and (act.actuator_id in self._pending or not act.failed_checks):
+            return
+        self._pending.pop(act.actuator_id, None)
         before = checks.baseline(act.kind, agg)
         if self.verify_sec > 0 and act.state == "ON" and before:
             self._pending[act.actuator_id] = PendingCheck(act.actuator_id, act.zone, before,
@@ -327,6 +348,8 @@ class Greenhouse:
         if act is None:
             return []
         act.set_mode(msg["mode"])
+        if act.state != "ON":
+            self._pending.pop(act.actuator_id, None)
         return [self.state_msg(act)]
 
     def on_fault(self, msg: dict) -> Out:
@@ -360,7 +383,42 @@ class Greenhouse:
         out += self._verify(now)
         out += self._watch_sensors(now)
         out += self._safe_state()
+        out += self._watch_manual(now)
         return out
+
+    def _watch_manual(self, now: float) -> Out:
+        """MANUEL'deki cihaz bölgeyi hedef dışında bırakıyorsa önce uyarır, süre dolunca AUTO'ya alır."""
+        out: Out = []
+        if self.manual_grace_sec <= 0:
+            return out
+        for zone in self.zones.values():
+            agg = zone.aggregates(now, self.stale_sec)
+            for act in zone.actuators.values():
+                if act.mode.name != "MANUAL" or act.state == "FAULT":
+                    continue
+                problem = checks.manual_problem(act.kind, act.state, act.level, agg, ranges_of(zone.name))
+                if problem is None and (act.takeover_at is None or act.state != "ON" or act.level < 50):
+                    act.takeover_at = None       # düzeldi (açık unutulan cihazda başka cihazın telafisi yetmez)
+                elif act.takeover_at is None:
+                    act.takeover_at = now + self.manual_grace_sec
+                    out.append(self.alert(zone.name, "twin-manual", "WARNING",
+                                          f"{act.actuator_id} MANUEL modda: {problem}. "
+                                          f"{self.manual_grace_sec:.0f} sn içinde düzelmezse AUTO'ya geçilecek."))
+                elif now >= act.takeover_at:
+                    out += self.take_over(act, problem or "uyarıdan sonra da açık bırakıldı")
+        return out
+
+    def take_over(self, act: Actuator, problem: str) -> Out:
+        """Güvenlik > Manuel: cihazı kurallara geri verir. Mod mesajı da yayınlanır ki broker'da saklı
+        kalan MANUAL, ikiz yeniden başlayınca geri gelmesin."""
+        act.set_mode("AUTO")
+        if act.state != "ON":
+            self._pending.pop(act.actuator_id, None)
+        mode = {"schemaVersion": 1, "actuatorId": act.actuator_id, "zone": act.zone, "mode": "AUTO",
+                "by": "twin-manual", "ts": now_iso()}
+        return [(topics.mode(act.zone, act.actuator_id), mode), self.state_msg(act),
+                self.alert(act.zone, "twin-manual", "WARNING",
+                           f"{act.actuator_id} AUTO'ya alındı: {problem}. Cihazı artık kurallar yönetiyor.")]
 
     def _safe_state(self) -> Out:
         """Kör bölgede vana ve dozaj pompasını kapat (MANUAL'de bile: güvenlik > manuel)."""
@@ -394,7 +452,7 @@ class Greenhouse:
             del self._pending[aid]
             act = self._actuator(chk.zone, aid)
             agg = self.aggregates(chk.zone)
-            seen = checks.effect_seen(act.kind, chk.before, agg)
+            seen = checks.effect_seen(act.kind, chk.before, agg, ranges_of(chk.zone))
             if seen is None:
                 continue   # bu arada sensörler sustu, karar verilemez
             if seen:
@@ -433,6 +491,11 @@ class Greenhouse:
                                        f"veri yeniden geliyor: {', '.join(sorted(back))}"))
             self._stale_reported[name] = stale
         return out
+
+    def actuator_states(self) -> Out:
+        """Tüm cihazların güncel durumu. Açılışta yayınlanır: ikiz kapanırken açık olan cihazın eski
+        "ON" mesajı broker'da saklı kalır, simülatör ve panel cihazı hâlâ açık sanırdı."""
+        return [self.state_msg(a) for z in self.zones.values() for a in z.actuators.values()]
 
     def snapshots(self) -> Out:
         now = self._clock()
