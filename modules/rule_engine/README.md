@@ -25,7 +25,8 @@ Histerezisli kural (titreşim önleme): 10 sn boyunca > 32 ise fan %80, 29'un al
 ```
 
 ## Girdi / Çıktı
-- **Dinler:** `sera/telemetry/#`, `sera/config/rules` (kural seti, hot reload)
+- **Dinler:** `sera/telemetry/#`, `sera/config/rules` (kural seti, hot reload),
+  `sera/actuator/+/+/state` (cihaz durumu, geri besleme)
 - **Yayınlar:** `sera/command/{zone}/{actuatorId}`, `sera/alert/{zone}`
 
 ## Çalıştırma
@@ -58,14 +59,16 @@ Aynı aktüatörü isteyen aktif kurallardan `priority` değeri küçük olan ka
 - [x] `quality != "ok"` olan / bayat (stale) okumaları yok say
 - [x] Çakışan kurallar → `priority` hakemi
 - [x] `RuleRun` durumlarını State sınıflarına bölün (`IdleState`, `PendingState`, `ActiveState`) → `engine/rule_states.py`
-- [ ] 🛠️ Koşulları sınıflara çevirin (`AndCondition`, `Comparison`…) → Composite/Interpreter görünür olsun
+- [x] Koşulları sınıflara çevirin (`AndCondition`, `Comparison`…) → Composite/Interpreter görünür olsun → `engine/conditions.py`
 - [ ] Zaman penceresi operatörü: "son 60 sn ortalaması" (`window` alanı, şema PR'ı gerekir)
 - [x] Bayat sensör alarmı: `view.stale_sensors()` boş değilse INFO alarm (`RuleEngine.check_stale`, sensör başına bir kez).
   Varsayılan **kapalı**: susan sensörü dijital ikiz bildiriyor (`twin-stale`), panelde çift uyarı olmasın.
   Açmak için `RULE_STALE_ALERTS=1`.
 - [x] Gecikme ölçümü: telemetri `ts` → komut `ts` farkını logla (hedef < 50 ms) (`engine/metrics.py`, dakikada bir özet)
 - [ ] Dashboard: Kurallar sayfasında JSON yerine alan alan form (`web/src/pages/RulesPage.jsx`)
-- [ ] (Bonus) Dijital ikizden `sera/twin/+/state` okuyup komut öncesi doğrulama
+- [x] (Bonus) Dijital ikizle doğrulama. Komut öncesi mantık kontrolünü ikiz yapıyor (`twin/chain.py`);
+  motor da cihaz durumunu (`sera/actuator/+/+/state`) dinleyip uygulanmamış komutu yeniden gönderiyor
+  (`RuleEngine.on_actuator_state`: Manuel → Otomatik dönüşü, onarım sonrası; cihaz başına en fazla 30 sn'de bir)
 
 ## API ve dashboard'daki parçaların
 - `modules/api/app/routers/rules.py` + `repositories/rules.py` — kural CRUD, her değişiklikte kural setini yayınlar

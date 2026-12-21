@@ -9,6 +9,7 @@ topic read sera/actuator/#
 user rule-engine
 topic read sera/telemetry/#
 topic read sera/config/rules
+topic read sera/actuator/#
 topic write sera/command/#
 topic write sera/alert/#
 
