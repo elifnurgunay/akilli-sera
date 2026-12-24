@@ -52,7 +52,7 @@ export default function ActuatorControl({ id, state }) {
           <button type="button" aria-pressed={!manual} disabled={busy} onClick={() => setMode('AUTO')}
             title="Otomatik: kurallar yönetir">AUTO</button>
           <button type="button" className="manual" aria-pressed={manual} disabled={busy} onClick={() => setMode('MANUAL')}
-            title="Manuel: sadece siz yönetirsiniz">MANUEL</button>
+            title="Manuel: siz yönetirsiniz; değerler hedef dışında kalırsa uyarı verilir ve otomatiğe döner">MANUEL</button>
         </div>
       </div>
       {error && <div className="error" role="alert">{error}</div>}

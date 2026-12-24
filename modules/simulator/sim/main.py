@@ -3,7 +3,6 @@
 python -m sim.main --dry-run --sensors-per-type 2 --ticks 3
 """
 import argparse
-import inspect
 import json
 import logging
 import os
@@ -15,15 +14,6 @@ from .scenarios import SCENARIOS
 from .sensors import build_fleet
 
 log = logging.getLogger("simulator")
-
-
-def _apply_scenario(scenario_fn, fleet, tick: int, actuator_states: dict[str, dict[str, dict]]) -> None:
-    """Senaryo fonksiyonu zone_actuators parametresi kabul ediyorsa iletir."""
-    params = inspect.signature(scenario_fn).parameters
-    if "zone_actuators" in params:
-        scenario_fn(fleet, tick, zone_actuators=actuator_states)
-    else:
-        scenario_fn(fleet, tick)
 
 
 def main() -> None:
@@ -61,7 +51,7 @@ def main() -> None:
     tick = 0
     try:
         while args.ticks == 0 or tick < args.ticks:
-            _apply_scenario(scenario, fleet, tick, actuator_states)
+            scenario(fleet, tick)
             for s in fleet:
                 s.step(tick=tick, zone_actuators=actuator_states.get(s.zone, {}))
                 msg = s.read()

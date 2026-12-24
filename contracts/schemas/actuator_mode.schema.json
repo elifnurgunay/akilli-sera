@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sera/actuator_mode.schema.json",
   "title": "ActuatorMode",
-  "description": "Aktüatörün çalışma modu. Dashboard (API) yayınlar, dijital ikiz uygular. Topic: sera/mode/{zone}/{actuatorId} (retained)",
+  "description": "Aktüatörün çalışma modu. Dashboard (API) yayınlar, dijital ikiz uygular; değer hedef dışında kalırsa ikiz AUTO yayınlar. Topic: sera/mode/{zone}/{actuatorId} (retained)",
   "type": "object",
   "required": [
     "schemaVersion",
@@ -32,7 +32,7 @@
     },
     "by": {
       "type": "string",
-      "description": "Modu değiştiren kullanıcı"
+      "description": "Modu değiştiren kullanıcı ya da ikiz (twin-manual)"
     },
     "ts": {
       "type": "string",

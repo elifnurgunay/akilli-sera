@@ -141,25 +141,50 @@ CREATE TABLE IF NOT EXISTS harvests (
     CHECK (period_end > period_start)
 );
 
+-- Ürün hedefleri (sera_common/crops.py ile aynı; tools/make_crop_rules.py denetler)
+CREATE TABLE IF NOT EXISTS zone_targets (
+    zone TEXT             NOT NULL REFERENCES zones(zone),
+    type TEXT             NOT NULL,
+    lo   DOUBLE PRECISION NOT NULL,
+    hi   DOUBLE PRECISION NOT NULL CHECK (hi > lo),
+    PRIMARY KEY (zone, type)
+);
+INSERT INTO zone_targets (zone, type, lo, hi) VALUES
+    ('zone-A', 'temperature', 18, 26),
+    ('zone-A', 'humidity', 60, 80),
+    ('zone-A', 'co2', 400, 1000),
+    ('zone-A', 'ph', 5.5, 6.1),
+    ('zone-B', 'temperature', 18, 24),
+    ('zone-B', 'humidity', 50, 70),
+    ('zone-B', 'co2', 400, 1000),
+    ('zone-B', 'ph', 5.6, 6),
+    ('zone-C', 'temperature', 18, 25),
+    ('zone-C', 'humidity', 65, 85),
+    ('zone-C', 'co2', 400, 900),
+    ('zone-C', 'ph', 5.5, 6),
+    ('zone-D', 'temperature', 15, 24),
+    ('zone-D', 'humidity', 40, 60),
+    ('zone-D', 'co2', 400, 1500),
+    ('zone-D', 'ph', 5.5, 6)
+ON CONFLICT (zone, type) DO UPDATE SET lo = excluded.lo, hi = excluded.hi;
+-- <zone_targets son>
+
 -- Verim analizi 1. aşama: her hasat dönemi için iklim ortalamaları + normal aralık dışında geçen
 -- sensör-saat sayısı (her sensör tipinin her saati 1 sayılır; hours_with_data aynı birimde toplamdır).
 -- 2. aşamada (ML) bu görünüm doğrudan eğitim verisi olur: girdi = iklim kolonları, hedef = yield_kg.
--- Normal aralıklar contracts/README.md ile aynı tutulmalı.
+-- Hedef aralıklar ürüne göre değişir ve zone_targets tablosundan okunur.
 CREATE OR REPLACE VIEW harvest_climate AS
 SELECT h.id, h.zone, h.crop, h.period_start, h.period_end, h.yield_kg,
        round(avg(t.avg_value) FILTER (WHERE t.type = 'temperature')::numeric, 2) AS avg_temperature,
        round(avg(t.avg_value) FILTER (WHERE t.type = 'humidity')::numeric, 2)    AS avg_humidity,
        round(avg(t.avg_value) FILTER (WHERE t.type = 'co2')::numeric, 0)         AS avg_co2,
        round(avg(t.avg_value) FILTER (WHERE t.type = 'ph')::numeric, 2)          AS avg_ph,
-       count(*) FILTER (WHERE
-            (t.type = 'temperature' AND (t.avg_value < 18  OR t.avg_value > 28))   OR
-            (t.type = 'humidity'    AND (t.avg_value < 50  OR t.avg_value > 80))   OR
-            (t.type = 'co2'         AND (t.avg_value < 400 OR t.avg_value > 1200)) OR
-            (t.type = 'ph'          AND (t.avg_value < 5.5 OR t.avg_value > 6.5))) AS hours_out_of_range,
+       count(*) FILTER (WHERE t.avg_value < z.lo OR t.avg_value > z.hi) AS hours_out_of_range,
        count(t.bucket) AS hours_with_data
 FROM harvests h
 LEFT JOIN telemetry_hourly t
        ON t.zone = h.zone AND t.bucket >= h.period_start AND t.bucket < h.period_end
+LEFT JOIN zone_targets z ON z.zone = t.zone AND z.type = t.type
 GROUP BY h.id;
 
 -- ===================== Su / enerji tasarruf raporu (Adım 4, sahibi: Modül 4) =====================
@@ -183,6 +208,8 @@ ON CONFLICT (kind) DO NOTHING;
 -- Dönem içindeki açık kalma süresi ve tüketim, bölge x cihaz türü başına.
 -- Her durum satırı bir sonraki satıra kadar geçerlidir (lead). Dönem sınırlarına kırpılır.
 -- Dönem başında açık olan cihaz için başlangıçtan önceki son durum (en fazla 1 gün geriye) de alınır.
+-- Yalnızca bölgeden sensör verisi gelen 10 dakikalık dilimler sayılır (covered): sistem kapalıyken geçen
+-- günler ne "tasarruf" ne de (açık kalmış görünen cihaz için) "tüketim" olarak yazılır.
 CREATE OR REPLACE FUNCTION savings_report(p_start TIMESTAMPTZ, p_end TIMESTAMPTZ, p_zone TEXT DEFAULT NULL)
 RETURNS TABLE (zone TEXT, kind TEXT, resource TEXT, unit TEXT, on_hours NUMERIC,
                actual NUMERIC, timer NUMERIC, saved NUMERIC, saved_pct NUMERIC)
@@ -202,6 +229,14 @@ rows AS (
         ORDER BY a.actuator_id, a.ts DESC
     ) onceki
 ),
+covered AS MATERIALIZED (
+    SELECT t.zone, GREATEST(t.bucket, b.s0) AS s, LEAST(t.bucket + INTERVAL '10 minutes', b.e0) AS e
+    FROM (SELECT DISTINCT zone, bucket FROM telemetry_10m, bounds
+          WHERE bucket > s0 - INTERVAL '10 minutes' AND bucket < e0 AND (p_zone IS NULL OR zone = p_zone)) t, bounds b
+),
+hours AS (
+    SELECT c.zone, sum(extract(epoch FROM c.e - c.s)) / 3600.0 AS h FROM covered c GROUP BY c.zone
+),
 intervals AS (
     SELECT r.zone, split_part(r.actuator_id, '-', 3) AS kind, r.state, r.level,
            GREATEST(r.ts, b.s0) AS s,
@@ -210,9 +245,10 @@ intervals AS (
 ),
 used AS (
     SELECT i.zone, i.kind,
-           sum(extract(epoch FROM i.e - i.s) / 3600.0)                     AS on_hours,
-           sum(extract(epoch FROM i.e - i.s) / 3600.0 * i.level / 100.0)   AS level_hours
+           sum(extract(epoch FROM LEAST(i.e, c.e) - GREATEST(i.s, c.s)) / 3600.0)                     AS on_hours,
+           sum(extract(epoch FROM LEAST(i.e, c.e) - GREATEST(i.s, c.s)) / 3600.0 * i.level / 100.0)   AS level_hours
     FROM intervals i
+    JOIN covered c ON c.zone = i.zone AND c.s < i.e AND c.e > i.s
     WHERE i.state = 'ON' AND i.e > i.s
     GROUP BY i.zone, i.kind
 ),
@@ -220,9 +256,9 @@ calc AS (
     SELECT z.zone, st.kind, st.resource, st.unit,
            COALESCE(u.on_hours, 0)                                         AS on_hours,
            COALESCE(u.level_hours, 0) * st.rate_per_hour                   AS actual,
-           st.timer_hours_per_day * st.rate_per_hour
-               * GREATEST(extract(epoch FROM b.e0 - b.s0), 0) / 86400.0    AS timer
-    FROM zones z CROSS JOIN savings_settings st CROSS JOIN bounds b
+           st.timer_hours_per_day * st.rate_per_hour * COALESCE(h.h, 0) / 24.0   AS timer
+    FROM zones z CROSS JOIN savings_settings st
+    LEFT JOIN hours h ON h.zone = z.zone
     LEFT JOIN used u ON u.zone = z.zone AND u.kind = st.kind
     WHERE p_zone IS NULL OR z.zone = p_zone
 )

@@ -8,21 +8,24 @@ Kurallar kodda değil, JSON'dadır (şema: `contracts/schemas/rule.schema.json`)
 düzenlenen kurallar API tarafından `sera/config/rules` (retained) topic'ine yayınlanır; motor
 yeniden başlatılmadan güncellenir. `rules/*.json` sadece ilk açılış / API yokken kullanılır.
 
+Darbeli kural: domateste nem %60'ın altına inince vana 45 sn açılır.
 ```json
-{ "id": "drought-open-valve", "zone": "*",
-  "when": { "all": [ {"sensor":"humidity","op":"<","value":40},
-                     {"sensor":"temperature","op":">","value":30} ] },
-  "then": [ {"command": {"actuator":"valve","action":"ON","durationSec":120}} ] }
+{ "id": "domates-nem-dusuk", "zone": "zone-A", "priority": 10, "cooldownSec": 60,
+  "when": {"sensor":"humidity","op":"<","value":60},
+  "then": [ {"command": {"actuator":"valve","action":"ON","durationSec":45}} ] }
 ```
 
-Histerezisli kural (titreşim önleme): 10 sn boyunca > 32 ise fan %80, 29'un altına inince kapat.
+Histerezisli kural (titreşim önleme): çilekte 10 sn boyunca > 24 ise fan %80, 22'nin altına inince kapat.
 ```json
-{ "id": "heat-fan-on", "zone": "*", "priority": 20, "forSec": 10,
-  "when":    {"sensor":"temperature","op":">","value":32},
-  "release": {"sensor":"temperature","op":"<","value":29},
+{ "id": "cilek-sicaklik-yuksek", "zone": "zone-D", "priority": 10, "forSec": 10,
+  "when":    {"sensor":"temperature","op":">","value":24},
+  "release": {"sensor":"temperature","op":"<","value":22},
   "then":      [ {"command": {"actuator":"fan","action":"SET","level":80}} ],
   "onRelease": [ {"command": {"actuator":"fan","action":"OFF"}} ] }
 ```
+
+`rules/default.json` ürün hedeflerinden üretilir (ürün başına 8 kural): `python tools/make_crop_rules.py`.
+Değerler ve kaynakları: `docs/URUN-DEGERLERI.md`.
 
 ## Girdi / Çıktı
 - **Dinler:** `sera/telemetry/#`, `sera/config/rules` (kural seti, hot reload),

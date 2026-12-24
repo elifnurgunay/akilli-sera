@@ -1,3 +1,5 @@
+import pytest
+
 from sera_common import is_valid, iter_jsonl, load_sample
 from twin.model import Greenhouse
 
@@ -44,7 +46,8 @@ def test_manual_mode_accepts_user_and_rejects_rules():
     (_, st), = gh.on_command(load_sample("command__manual"))       # SET 60
     assert st["level"] == 60 and st["state"] == "ON"
     rule_cmd = load_sample("command") | {"actuatorId": "zone-A-fan-01", "action": "OFF"}
-    assert gh.on_command(rule_cmd) == []                            # kural yok sayıldı
+    (al,) = gh.on_command(rule_cmd | {"action": "ON"})              # kural uygulanmadı, bilgi verildi
+    assert al[1]["ruleId"] == "twin-mode"
     (_, snap), = gh.snapshots()
     assert snap["actuators"]["zone-A-fan-01"] == {"state": "ON", "level": 60.0, "mode": "MANUAL"}
     assert is_valid("twin_state", snap)
@@ -320,3 +323,178 @@ def test_short_command_without_effect_is_reported_at_end():
     gh.on_telemetry(_tel("ph", 7.4))
     (al,) = _alerts(gh.tick(), "twin-verify")
     assert "11 sn" in al["message"]
+
+
+# --- MANUAL -> AUTO dönüşü ve kullanıcı bilgilendirmesi --------------------------------
+
+def _user_cmd(actuator="valve", action="ON", **extra):
+    return load_sample("command__manual") | {"actuatorId": f"zone-A-{actuator}-01", "action": action} | extra
+
+
+def test_returning_to_auto_closes_device_left_open_by_user():
+    gh, _ = _gh()
+    gh.on_mode(_mode("MANUAL", "zone-A-valve-01"))
+    gh.on_command(_user_cmd())
+    (_, st), = gh.on_mode(_mode("AUTO", "zone-A-valve-01"))
+    assert (st["state"], st["level"], st["mode"]) == ("OFF", 0.0, "AUTO") and is_valid("actuator_state", st)
+
+
+def test_repeated_auto_message_does_not_stop_rule_controlled_device():
+    gh, _ = _gh()
+    gh.on_command(_rule_cmd("fan", "SET", level=80))
+    (_, st), = gh.on_mode(_mode("AUTO"))
+    assert (st["state"], st["level"]) == ("ON", 80.0)
+
+
+def test_returning_to_auto_keeps_fault():
+    gh, _ = _gh()
+    gh.on_mode(_mode("MANUAL", "zone-A-valve-01"))
+    gh.on_fault(load_sample("actuator_fault"))
+    (_, st), = gh.on_mode(_mode("AUTO", "zone-A-valve-01"))
+    assert st["state"] == "FAULT"
+
+
+def test_ignored_rule_is_reported_once_per_manual_period():
+    gh, _ = _gh()
+    for _ in range(2):
+        gh.on_mode(_mode("MANUAL", "zone-A-valve-01"))
+        (al,) = _alerts(gh.on_command(_rule_cmd()), "twin-mode")
+        assert "MANUEL modda" in al["message"] and al["severity"] == "INFO" and is_valid("alert", al)
+        assert gh.on_command(_rule_cmd()) == []                 # aynı kural ikinci kez bildirilmez
+        gh.on_mode(_mode("AUTO", "zone-A-valve-01"))
+
+
+# --- Doğrulama: tekrar eden komut sayacı sıfırlamasın ----------------------------------
+
+def test_repeated_rule_command_does_not_postpone_verification():
+    """Darbeli kural her 60 sn'de yeni ON gönderir; bozuk vana yine de 3 kontrolde yakalanmalı."""
+    gh, clock = _gh(verify_sec=60, fault_after=3)
+    warnings = 0
+    for t in range(0, 400, 2):
+        clock[0] = t
+        gh.on_telemetry(_tel("humidity", 35))                   # vana açık ama nem artmıyor
+        if t % 60 == 0:
+            gh.on_command(_rule_cmd(durationSec=120, commandId=f"c-{t}"))
+        warnings += len(_alerts(gh.tick(), "twin-verify"))
+    assert warnings == 3
+    assert gh.zones["zone-A"].actuators["zone-A-valve-01"].state == "FAULT"
+
+
+def test_verified_open_device_is_not_checked_again():
+    gh, clock = _gh(verify_sec=60, fault_after=1)
+    gh.on_telemetry(_tel("humidity", 35))
+    gh.on_command(_rule_cmd())
+    clock[0] = 61
+    gh.on_telemetry(_tel("humidity", 60))                       # etki görüldü
+    assert _alerts(gh.tick(), "twin-verify") == []
+    gh.on_command(_rule_cmd())                                  # açıkken tekrar ON
+    clock[0] = 130
+    gh.on_telemetry(_tel("humidity", 60))                       # artık yükselmiyor: arıza değil
+    assert _alerts(gh.tick()) == []
+
+
+def test_no_false_alarm_when_value_already_at_limit():
+    gh, clock = _gh(verify_sec=60)
+    gh.on_telemetry(_tel("humidity", 81, 1))
+    gh.on_telemetry(_tel("humidity", 79.5, 2))                  # ortalama sınırda, koruma izin verir
+    gh.on_command(_rule_cmd())
+    clock[0] = 61
+    gh.on_telemetry(_tel("humidity", 81, 1))
+    gh.on_telemetry(_tel("humidity", 79.5, 2))
+    assert _alerts(gh.tick(), "twin-verify") == []
+
+
+def test_startup_publishes_state_of_every_actuator():
+    gh = Greenhouse(["zone-A", "zone-B"])
+    out = gh.actuator_states()
+    assert len(out) == 8
+    assert all(t.endswith("/state") and is_valid("actuator_state", m) and m["state"] == "OFF" for t, m in out)
+
+
+# --- MANUEL gözetimi: hedef dışına çıkınca uyar, düzelmezse AUTO'ya al -------------------
+
+def _states(out):
+    return [m for t, m in out if "/actuator/" in t]
+
+
+@pytest.mark.parametrize("kind,bad", [
+    ("valve", {"humidity": 45}), ("fan", {"temperature": 29}), ("fan", {"co2": 1300}), ("doser", {"ph": 6.8}),
+    ("doser", {"ph": 5.2}),
+])
+def test_manual_off_device_is_taken_over_after_grace(kind, bad):
+    gh, clock = _gh()
+    aid = f"zone-A-{kind}-01"
+    gh.on_mode(_mode("MANUAL", aid))
+    for t in range(0, 24, 2):
+        clock[0] = t
+        for type_, v in bad.items():
+            gh.on_telemetry(_tel(type_, v))
+        out = gh.tick()
+        if t == 0:
+            (al,) = _alerts(out, "twin-manual")
+            assert "AUTO'ya geçilecek" in al["message"] and is_valid("alert", al)
+        elif t < 20:
+            assert out == []                                    # tekrar tekrar uyarmaz
+        elif t == 20:
+            (topic, mode), (_, st), (_, al) = out
+            assert topic == f"sera/mode/zone-A/{aid}" and mode["mode"] == "AUTO" and is_valid("actuator_mode", mode)
+            assert st["mode"] == "AUTO" and "AUTO'ya alındı" in al["message"]
+    assert gh.zones["zone-A"].actuators[aid].mode.name == "AUTO"
+
+
+@pytest.mark.parametrize("kind,bad", [("valve", {"humidity": 85}), ("fan", {"temperature": 17}),
+                                      ("lamp", {"temperature": 29})])
+def test_device_forgotten_on_is_closed(kind, bad):
+    """Uyarıdan sonra değer hedefe dönse de (ör. vana açıkken fan nemi düşürür) cihaz geri alınır."""
+    gh, clock = _gh(verify_sec=0)
+    aid = f"zone-A-{kind}-01"
+    gh.on_mode(_mode("MANUAL", aid))
+    gh.on_command(_user_cmd(kind))
+    for t, values in ((0, bad), (10, {"humidity": 70, "temperature": 22}), (20, {})):
+        clock[0] = t
+        for type_, v in values.items():
+            gh.on_telemetry(_tel(type_, v))
+        out = gh.tick()
+    assert _states(out)[0]["state"] == "OFF" and _states(out)[0]["mode"] == "AUTO"
+
+
+def test_user_who_is_fixing_the_problem_is_left_alone():
+    gh, clock = _gh(verify_sec=0)
+    gh.on_mode(_mode("MANUAL", "zone-A-valve-01"))
+    for t in range(0, 100, 2):
+        clock[0] = t
+        gh.on_telemetry(_tel("humidity", 40))
+        if t == 10:
+            gh.on_command(_user_cmd())                          # uyarıyı gördü, vanayı açtı
+        gh.tick()
+    act = gh.zones["zone-A"].actuators["zone-A-valve-01"]
+    assert (act.state, act.mode.name) == ("ON", "MANUAL")
+
+
+def test_rule_takes_over_immediately_when_zone_is_out_of_target():
+    gh, _ = _gh()
+    gh.on_mode(_mode("MANUAL", "zone-A-valve-01"))
+    gh.on_telemetry(_tel("humidity", 35))
+    out = gh.on_command(_rule_cmd(durationSec=120))
+    assert _states(out)[-1]["state"] == "ON" and _states(out)[-1]["mode"] == "AUTO"
+    assert len(_alerts(out, "twin-manual")) == 1
+
+
+def test_manual_watch_can_be_disabled():
+    gh, clock = _gh(manual_grace_sec=0)
+    gh.on_mode(_mode("MANUAL", "zone-A-valve-01"))
+    for t in (0, 100):
+        clock[0] = t
+        gh.on_telemetry(_tel("humidity", 35))
+        assert gh.tick() == []
+
+
+# --- Ürüne özel hedefler ---------------------------------------------------------------
+
+def test_same_value_is_judged_by_crop():
+    """%55 nem marul (50-70) için normal, domates (60-80) için düşüktür."""
+    gh = Greenhouse(["zone-A", "zone-B"])
+    for zone in ("zone-A", "zone-B"):
+        gh.on_telemetry(_tel("humidity", 55) | {"zone": zone, "sensorId": f"{zone}-humidity-001"})
+    health = {m["zone"]: m["health"] for _, m in gh.snapshots()}
+    assert health == {"zone-A": "WARNING", "zone-B": "OK"}

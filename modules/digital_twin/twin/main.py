@@ -38,7 +38,8 @@ def main() -> None:
     gh = Greenhouse(ZONES,
                     stale_sec=float(os.getenv("TWIN_STALE_SEC", "30")),
                     verify_sec=float(os.getenv("TWIN_VERIFY_SEC", "60")),
-                    fault_after=int(os.getenv("TWIN_FAULT_AFTER", "3")))
+                    fault_after=int(os.getenv("TWIN_FAULT_AFTER", "3")),
+                    manual_grace_sec=float(os.getenv("TWIN_MANUAL_GRACE_SEC", "20")))
     client = make_client("digital-twin")
     lock = threading.Lock()   # MQTT mesajları ayrı thread'de gelir, tick() ana thread'de çalışır
 
@@ -48,7 +49,7 @@ def main() -> None:
                 publish_json(client, t, m, qos=1)              # alarm olaydır, saklanmaz
             else:
                 publish_json(client, t, m, qos=1, retain=True)  # durum: son hali saklanır
-                if "actuatorId" in m:
+                if "state" in m:
                     log.info("aktüatör %s -> %s (%s)", m["actuatorId"], m["state"], m["mode"])
 
     handlers = {"command": gh.on_command, "actuator_mode": gh.on_mode, "actuator_fault": gh.on_fault}
@@ -66,10 +67,13 @@ def main() -> None:
                             (topics.MODE_ALL, 1), (topics.FAULT_ALL, 1)], handle)
     connect(client)
     client.loop_start()
+    first = True
     while True:
-        time.sleep(args.publish_every)
+        time.sleep(args.publish_every)     # ilk turda saklı mod mesajları (MANUAL) gelmiş olur
         with lock:
             out, snaps = gh.tick(), gh.snapshots()
+            if first:
+                out, first = gh.actuator_states() + out, False
         send(out)
         for t, m in snaps:
             publish_json(client, t, m, retain=True)

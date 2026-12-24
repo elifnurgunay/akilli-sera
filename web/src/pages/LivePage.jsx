@@ -9,9 +9,9 @@ import { SEVERITY } from '../components/Toasts.jsx'
 const HEALTH = { OK: ['ok', 'Normal'], WARNING: ['warn', 'Uyarı'], CRITICAL: ['crit', 'Kritik'] }
 const fmt = (type, v) => (type === 'ph' || type === 'temperature' ? (+v).toFixed(1) : Math.round(v))
 
-function SensorTile({ type, agg }) {
+function SensorTile({ type, agg, target }) {
   const s = SENSORS[type]
-  const [lo, hi] = s.range
+  const [lo, hi] = target              // ürüne göre değişir (sera_common/crops.py)
   if (!agg) {
     return (
       <div className="tile">
@@ -85,7 +85,7 @@ export default function LivePage({ twins, connected, liveAlerts }) {
                 <span className={`chip ${hcls}`}>{htext}</span>
               </header>
               <div className="tiles">
-                {Object.keys(SENSORS).map((type) => <SensorTile key={type} type={type} agg={t?.sensors?.[type]} />)}
+                {Object.keys(SENSORS).map((type) => <SensorTile key={type} type={type} agg={t?.sensors?.[type]} target={z.targets[type]} />)}
               </div>
               {t && (
                 <div className="acts">
