@@ -1,139 +1,197 @@
-# 🌱 Akıllı Sera — Dijital İkiz, Kural Motoru ve Dashboard
+# 🌱 Akıllı Sera
 
-Yüzlerce sensörden gelen nem, sıcaklık, CO2 ve pH verisini simüle eden; tehlike anında
-sanal vana/fan/lamba/dozaj pompasını tetikleyen; aynı veri akışından hem **anlık karar (Speed Layer)**
-hem **geçmiş analiz (Batch Layer)** besleyen olay güdümlü (event-driven) sistem. Kullanıcı
-bir web panelinden canlı izler, kuralları düzenler, cihazları elle kontrol eder, hasat girer ve rapor indirir.
+Domates, marul, biber ve çilek yetiştirilen dört bölgeli bir serayı sensör verisine göre yöneten, olay güdümlü bir yazılım sistemi. Kurallar cihazları otomatik çalıştırır, dijital ikiz her komutu uygulamadan önce denetler, web paneli her şeyi canlı gösterir.
 
-**Dil:** Python 3.11+ (arka uç), React 18 (arayüz). **Olay yolu:** MQTT (Mosquitto).
-**Depolama:** TimescaleDB. **API:** FastAPI (REST + WebSocket).
+> Gerçek donanım kullanılmaz: 400 sensörün verisini ve cihazların etkisini simülatör üretir.
 
-## Mimari
+![Canlı Panel: dört bölgenin sensör değerleri ve cihazları](docs/images/canli-panel.png)
 
-```
-                 ┌──────────────────────────── MQTT (Mosquitto) ────────────────────────────┐
- [1] Simülatör ──┼─ telemetry ─▶ [2] Kural Motoru ── command / alert ─▶ [3] Dijital İkiz     │
-                 │                  ▲ (Speed Layer)                       │  (AUTO/MANUAL)    │
-                 │                  │ sera/config/rules                   │ actuator / twin   │
-                 │                  │                                     ▼  state            │
-                 │   [4] Depolama ◀─┴──────── hepsi ──────────────────────┘                   │
-                 └──────│───────────────────────────────▲──────────────────────────────────────┘
-                        ▼                               │ mode, command (manuel), rule set
-                   TimescaleDB ◀──── okuma ──── [API] FastAPI ──── WebSocket / REST ───▶ [Web] React
-                   (Batch Layer)                 giriş (JWT)                               dashboard
-```
+**İçindekiler:** [Özellikler](#özellikler) · [Kurulum](#kurulum) · [Senaryolar](#senaryolar) · [Olası sorunlar](#olası-sorunlar) · [Ekran görüntüleri](#ekran-görüntüleri) · [Teknolojiler](#teknolojiler) · [Geliştiriciler](#geliştiriciler)
 
-| Bileşen | Klasör | Dinler | Yayınlar / Yazar | Sahibi |
-|---|---|---|---|---|
-| Sensör Simülatörü | `modules/simulator` | (ops.) aktüatör durumu | telemetry | Kişi 1 |
-| Kural Motoru | `modules/rule_engine` | telemetry, config/rules | command, alert | Kişi 2 |
-| Dijital İkiz + Aktüatörler | `modules/digital_twin` | telemetry, command, mode | actuator state, twin state | Kişi 3 |
-| Depolama | `modules/storage` | telemetry, command, actuator, alert | TimescaleDB | Kişi 4 |
-| API | `modules/api` | twin, actuator, alert, mode | mode, command (manuel), config/rules | router başına modül sahibi |
-| Dashboard | `web/` | API (REST + WebSocket) | — | sayfa başına modül sahibi |
+## Özellikler
 
-## Hızlı Başlangıç
+- **Ürüne özel kurallar:** Her ürünün kendi sıcaklık, nem, CO₂ ve pH hedefleri ile 8 kuralı vardır (toplam 32). Kurallar panelden, kod yazmadan değiştirilir.
+- **Otomatik ve manuel mod:** Her cihaz ayrı ayrı elle yönetilebilir. Manuelde unutulan cihaz bölgeyi hedef dışında bırakırsa sistem uyarır ve kontrolü geri alır.
+- **Güvenli komut zinciri:** Komut; sensör verisi, arıza, mantık ve yetki kontrolünden geçmeden uygulanmaz.
+- **Etki doğrulama:** Komuttan sonra beklenen değişim görülmezse cihaz arızalı sayılır.
+- **Geçmiş ve raporlar:** 24 saat, 7 gün ve 30 günlük grafikler, hasat kaydı, CSV ve PDF raporları, su ve enerji karşılaştırması.
+
+## Kurulum
+
+### Gerekenler
+
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (açık ve çalışır durumda)
+- [Python 3](https://www.python.org/downloads/) (yalnızca şifre dosyasını oluşturmak için)
+
+### 1. Projeyi indirin
+
+**Release ile:** Deponun **Releases** bölümünden en son sürümün **Source code (zip)** dosyasını indirin ve bir klasöre çıkarın. Zip'in içinden çalıştırmayın.
+
+**Git ile:**
 
 ```bash
-python tools/make_env.py        # .env oluşturur / eksik şifreleri ekler (.env git'e girmez)
-docker compose up -d            # her şey: broker + db + 4 modül + api + web
-docker compose stop             # işiniz bitince kapatın (servisler kendiliğinden başlamaz)
+git clone https://github.com/elifnurgunay/akilli-sera.git
 ```
-- Kendi yazdığımız servisler `pull_policy: build` ile tanımlı: `docker compose up` her açılışta kodu kontrol eder,
-  değiştiyse yeniden derler. `git pull` sonrası ayrıca `--build` yazmanız gerekmez.
-- `git pull` sonrası compose "… .env içinde tanımlı olmalı" derse `python tools/make_env.py` çalıştırın
-  (mevcut şifrelere dokunmaz, sadece eksikleri ekler).
-- Windows'ta 5432 portu için "access permissions" hatası alırsanız `.env`'e `DB_HOST_PORT=15432` ekleyin.
-- **Dashboard:** http://localhost:8080 → kullanıcı adı `admin`, şifre `.env` içindeki `ADMIN_PASSWORD`
-- **API dokümanı (OpenAPI):** http://localhost:8000/docs
-- **Grafana (opsiyonel):** `docker compose --profile grafana up` → http://localhost:3000
-- `init.sql` değişirse veritabanını sıfırlayın: `docker compose down -v`
-- Docker imajları bağımlılıkları `modules/*/requirements.lock` dosyalarından kurar (sabit sürüm + hash doğrulaması).
-  `requirements.txt`'ye ya da `common/pyproject.toml`'a paket ekleyen kişi `pip install uv` ve `make lock`
-  çalıştırıp kilit dosyalarını da commit'lemeli, yoksa yeni paket imaja girmez.
 
-Geliştirirken (Docker'sız testler):
+### 2. Proje klasöründe terminal açın
+
+`docker-compose.yml` dosyasının bulunduğu klasörde olmalısınız.
+
+### 3. Şifre dosyasını oluşturun
+
 ```bash
-python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
-pip install -r requirements-dev.txt
-make lint && make test           # tüm modüllerin testleri, Docker/DB/broker gerekmez
-docker compose up -d mosquitto timescaledb     # sadece altyapı, sonra kendi modülünü yerelde çalıştır
-cd web && npm install && npm run dev            # dashboard → http://localhost:5173 (API'yi 8000'de bekler)
-python tools/mqtt_tail.py                       # akan mesajları izle (✓ şemaya uygun / ✗ değil)
+python tools/make_env.py
 ```
 
-## Gizli bilgiler (şifreler)
+Bu komut rastgele şifrelerle bir `.env` dosyası üretir. `.env` depoya gönderilmez, kimseyle paylaşmayın.
 
-- Şifre, anahtar ve bağlantı bilgisi **hiçbir dosyaya yazılmaz**; `docker-compose.yml` ve kod sadece
-  `${DB_PASSWORD}`, `${JWT_SECRET}` gibi ortam değişkenlerini kullanır. Değişken yoksa sistem açılmaz.
-- Değerler `.env` dosyasındadır ve `.env` **`.gitignore`'dadır**. Repoya sadece `.env.example` (değişken adları) girer.
-- Her ekip üyesi kendi `.env`'ini `python tools/make_env.py` ile üretir.
+### 4. Sistemi başlatın
 
-## 4 Kişi Aynı Anda Nasıl Çalışır?
+```bash
+docker compose up -d --build
+```
 
-### 1. Dikey dilimler
-Her kişi kendi modülünü **uçtan uca** sahiplenir: arka uç + API router'ı + dashboard sayfası.
-Ayrıntı: [`docs/ROLLER.md`](docs/ROLLER.md). Her PR repo sahibinin onayıyla merge edilir ([`.github/CODEOWNERS`](.github/CODEOWNERS)).
+İlk açılış birkaç dakika sürebilir. `docker compose ps` komutu 8 servisi de `Up` göstermelidir.
 
-| Kişi | Arka uç | API | Dashboard |
-|---|---|---|---|
-| 1 | Simülatör | — | İskelet (giriş, menü, canlı bağlantı), Canlı Panel |
-| 2 | Kural motoru | `rules`, `events` | Kurallar, Olaylar |
-| 3 | Dijital ikiz (+ manuel mod) | çekirdek: giriş, MQTT köprüsü, WebSocket, `control` | Cihaz kontrol bileşeni |
-| 4 | Depolama | `history`, `harvests`, `reports` | Geçmiş, Hasat, Raporlar |
+### 5. Paneli açın
 
-### 2. Contract-first: önce sözleşme, sonra kod
-Modüller birbirinin **kodunu** değil, sadece **mesajlarını** bilir: [`contracts/`](contracts/README.md) (JSON Schema + örnekler).
-Dashboard ↔ API sözleşmesi OpenAPI'dir (`/docs`). Bu sayede:
-- Kural motoru, simülatör bitmeden `contracts/samples/telemetry_stream_drought.jsonl` ile çalışır.
-- Dijital ikiz, kural motoru bitmeden `tools/publish_sample.py command` ile test edilir.
-- API testleri DB ve broker olmadan sahte depolarla çalışır (`modules/api/tests/fakes.py`).
-- Her `publish_json` mesajı yayınlamadan önce şemaya göre doğrular → uyumsuzluk **yazan kişinin bilgisayarında** yakalanır.
-
-### 3. Git akışı
-- `main` her zaman çalışır durumda. Doğrudan push yok (branch protection açın).
-- Branch adı: `feat/<modül>/<kısa-açıklama>` → `feat/rule-engine/time-window`
-- Küçük ve sık PR (ideal: 1–2 günde bir). En az 1 kişi review eder, CI (`make lint`, `make test`, web build) yeşil olmalı.
-- **Sözleşme değişikliği** (`contracts/`, `common/`, `docker-compose.yml`): ayrı PR, 4 kişinin onayı.
-
-### 4. Ritim önerisi
-| Hafta | Hedef |
+| Adres | Ne |
 |---|---|
-| 1 | Herkes kendi dilimini çalıştırır, sözleşmeyi birlikte gözden geçirip **dondurur**. README TODO'larının ilk yarısı. |
-| 2 | Uçtan uca demo: `docker compose up` → kuraklık/sıcak hava senaryosu → vana/fan açılıyor mu, panelde görünüyor mu, manuel mod çalışıyor mu? |
-| 3 | 🛠️ desen dönüşümleri, geri besleme döngüsü, yük testi (400+ sensör), hasat verisiyle kıyas |
-| 4 | Sağlamlaştırma, demo senaryosu, rapor (UML + ADR'ler + "kullanmadığımız desenler") |
+| http://localhost:8080 | Web paneli |
+| http://localhost:8000/docs | API belgeleri |
 
-## Uçtan uca kabul testi (Definition of Done)
-1. `python tools/make_env.py && SIM_SCENARIO=heatwave docker compose up --build`
-2. http://localhost:8080 → giriş yap → 4 bölge kartı canlı güncelleniyor
-3. ~1 dk içinde bütün bölgelerde sıcaklık ürünün hedefini geçer; geçen bölgede **10 sn sonra** fan %80 açılır, sağ altta uyarı çıkar (tek komut, titreşim yok)
-4. Bir fanı **Manuel**'e al → Aç/Kapat/% çalışır; kural motoru o fana dokunamaz. **Otomatik**'e geri al: fan kapanır, gerekirse kural yeniden açar.
-5. Kurallar sayfasında `cilek-sicaklik-yuksek` eşiğini 23 yap → kural motoru yeniden başlatılmadan yeni eşikle çalışır
-6. Olaylar sayfasında kural ve manuel komutlar kaynaklarıyla görünür; Geçmiş grafiği dolar
-7. Hasat ekle → iklim ortalamaları yanında görünür; Raporlar'dan CSV ve PDF iner
+Kullanıcı adı `admin`, şifre `.env` dosyasında `ADMIN_PASSWORD=` satırındaki değerdir.
 
-## Roller, Tasarım Desenleri ve Mimari Kararlar
-- [`docs/ROLLER.md`](docs/ROLLER.md): kişi başına teknolojiler, desenler, dosyalar ve **kullanmadığımız desenler + nedenleri**
-- [`docs/adr/`](docs/adr/README.md): mimari karar kayıtları (neden MQTT, neden TimescaleDB, manuel mod nerede, histerezis…)
-- [`docs/URUN-DEGERLERI.md`](docs/URUN-DEGERLERI.md): domates, marul, biber ve çilek için hedef değerler, kaynakları ve kurallar
-- [`docs/kullanim-rehberi.pdf`](docs/kullanim-rehberi.pdf): kurulum ve dashboard kullanım rehberi
-- [`docs/DEGISIKLIKLER.md`](docs/DEGISIKLIKLER.md): ilk sürüme göre yapılan değişiklikler
-- [`docs/SONARQUBE.md`](docs/SONARQUBE.md): SonarQube ile kod kalitesi taraması (bulut veya yerel)
+### Durdurma
 
-## Klasör Yapısı
+```bash
+docker compose stop       # durdurur, veriler kalır
+docker compose down -v    # her şeyi ve kayıtlı verileri siler
 ```
-contracts/          ← ORTAK: topic tablosu, JSON şemaları, örnek mesajlar (4 onay)
-common/sera_common/ ← ORTAK: topic sabitleri, validate(), MQTT yardımcıları (4 onay)
-modules/
-  simulator/        ← Kişi 1
-  rule_engine/      ← Kişi 2   (rules/*.json = ilk açılış kuralları)
-  digital_twin/     ← Kişi 3
-  storage/          ← Kişi 4
-  api/              ← FastAPI; router'lar modül sahiplerine ait (bkz. CODEOWNERS)
-web/                ← React dashboard; sayfalar modül sahiplerine ait
-infra/              ← mosquitto, timescaledb init.sql, grafana provisioning
-docs/               ← ROLLER.md (desenler), adr/ (mimari kararlar), kullanım rehberi, SonarQube, değişiklikler
-tools/              ← make_env, publish_sample, replay, mqtt_tail, validate_samples, fix_coverage_paths
-docker-compose.yml, Makefile, ruff.toml, sonar-project.properties, .github/ (CI, SonarQube, CODEOWNERS, PR şablonu)
+
+## Senaryolar
+
+Simülatörün ne yaşatacağını `.env` dosyasındaki `SIM_SCENARIO` satırı belirler. Sistemi tanımak için `demo` önerilir:
+
+```ini
+SIM_SCENARIO=demo
 ```
+
+Değiştirdikten sonra `docker compose up -d` çalıştırın.
+
+| Senaryo | Ne olur |
+|---|---|
+| `demo` | Her bölgede farklı bir sorun çıkar; ilk 1–2 dakikada dört bölgede de bir cihaz çalışır |
+| `normal` | Bütün değerler hedefte kalır |
+| `drought` | Domateste nem düşer, vana açılır (varsayılan) |
+| `humid` | Nem yükselir, fan açılır |
+| `heatwave`, `heat_extreme` | Sıcaklık artar, fan açılır |
+| `cold` | Sıcaklık düşer, lamba ısıtır |
+| `ph_drift`, `ph_low` | Marulda pH kayar, dozaj pompası çalışır |
+| `co2_high`, `co2_low` | Biberde CO₂ artar ya da azalır, fan havalandırır |
+
+Süreler gösterim için hızlandırılmıştır.
+
+## Olası sorunlar
+
+<details>
+<summary><b>"ports are not available ... 5432 ... access permissions" hatası</b></summary>
+
+Windows 5432 portunu ayırmıştır. `.env` dosyasının sonuna şu satırı ekleyip `docker compose up -d` komutunu yeniden çalıştırın:
+
+```ini
+DB_HOST_PORT=15432
+```
+
+Yine olmazsa `25432` gibi başka bir sayı deneyin. Panel bu porttan etkilenmez.
+</details>
+
+<details>
+<summary><b>Panelde "Bad Gateway" yazıyor</b></summary>
+
+API henüz hazır değildir. Bir dakika bekleyip sayfayı Ctrl+F5 ile yenileyin. Düzelmezse:
+
+```bash
+docker compose restart api
+docker compose restart web
+```
+</details>
+
+<details>
+<summary><b><code>index.html</code> dosyasını açınca sayfa boş geliyor</b></summary>
+
+Panel dosyaya tıklanarak açılmaz. Sistemi Docker ile başlatıp http://localhost:8080 adresini kullanın.
+</details>
+
+<details>
+<summary><b>Şifre kabul edilmiyor</b></summary>
+
+`.env` içindeki `ADMIN_PASSWORD` değerini kullanın. Projenin her kopyasının şifresi farklıdır. `.env` dosyasını sonradan değiştirdiyseniz `docker compose up -d` çalıştırın.
+</details>
+
+<details>
+<summary><b>"port is already allocated" hatası</b></summary>
+
+8080, 8000 ya da 1883 portunu başka bir program kullanıyordur. Projenin başka bir kopyası açıksa o klasörde `docker compose stop` çalıştırın.
+</details>
+
+<details>
+<summary><b>"... .env içinde tanımlı olmalı" hatası</b></summary>
+
+`.env` yoktur ya da eksiktir. `python tools/make_env.py` çalıştırın; var olan şifrelere dokunmaz, yalnızca eksikleri ekler.
+</details>
+
+<details>
+<summary><b>"python" komutu bulunamıyor</b></summary>
+
+Windows'ta `py tools/make_env.py`, macOS ve Linux'ta `python3 tools/make_env.py` deneyin.
+</details>
+
+Başka bir sorunda önce `docker compose ps`, ardından ilgili servisin kaydına bakın: `docker compose logs api --tail 50`.
+
+## Ekran görüntüleri
+
+| Kurallar | Olaylar |
+|---|---|
+| ![Kurallar sayfası](docs/images/kurallar.png) | ![Olaylar sayfası](docs/images/olaylar.png) |
+| **Geçmiş** (örnek veriyle) | **Raporlar** |
+| ![Geçmiş sayfası](docs/images/gecmis.png) | ![Raporlar sayfası](docs/images/raporlar.png) |
+
+## Teknolojiler
+
+| Alan | Kullanılan |
+|---|---|
+| Arka uç | Python 3.12, FastAPI, paho-mqtt, JSON Schema |
+| Arayüz | React 18, React Router, Recharts, Vite, nginx |
+| Mesajlaşma | MQTT (Eclipse Mosquitto 2), WebSocket |
+| Veritabanı | TimescaleDB (PostgreSQL 16) |
+| Güvenlik | JWT ile giriş, MQTT'de servis başına kullanıcı ve yetki |
+| Çalıştırma | Docker Compose |
+| Test | pytest (184 test), GitHub Actions |
+
+## Testler
+
+Testler Docker gerektirmez. Kurulum proje klasöründe bir kez yapılır, sonra her modül kendi klasöründe test edilir:
+
+```bash
+pip install -r requirements-dev.txt
+cd modules/digital_twin
+python -m pytest
+```
+
+## Sınırlar
+
+- Bütün veriler simülasyondur, gerçek cihazla denenmemiştir.
+- Hedef değerler gündüz koşulları içindir; gerçek üretimden önce bir ziraat uzmanı doğrulamalıdır.
+- Su ve enerji tüketimi ölçüm değil, varsayımdır.
+
+## Geliştiriciler
+
+| Ad | Sorumluluk |
+|---|---|
+| **Zehra Kelahmetoğlu** | Sensör simülatörü, web paneli iskeleti, Canlı Panel |
+| **Sevda Tuba Ehlibeyt** | Kural motoru, Kurallar ve Olaylar sayfaları |
+| **Elif Nur Günay** | Dijital ikiz, manuel mod, API çekirdeği |
+| **Zeynep Ötegen** | Depolama, Geçmiş, Hasat ve Raporlar sayfaları |
+
+Fırat Üniversitesi, Yazılım Mühendisliği

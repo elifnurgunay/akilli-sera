@@ -35,7 +35,3 @@ topic read sera/alert/#
 topic readwrite sera/mode/#
 topic write sera/command/#
 topic write sera/config/rules
-
-# Geliştirici araçları (tools/*.py) için tam yetki. Üretim kurulumunda bu bloğu silin.
-user dev
-topic readwrite sera/#

@@ -5,7 +5,7 @@ Dokümantasyon: http://localhost:8000/docs
 
 Bu katman iş kuralı içermez: kurallar kural motorunda, cihaz mantığı dijital ikizde.
 API sadece (1) MQTT'ye sözleşmeye uygun mesaj yayınlar, (2) veritabanından okur. Bu yüzden
-her router'ın sahibi o verinin sahibi olan modüldür (bkz. docs/ROLLER.md).
+her router'ın sahibi o verinin sahibi olan modüldür.
 """
 import asyncio
 import json

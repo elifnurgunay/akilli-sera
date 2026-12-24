@@ -1,9 +1,6 @@
 # Akıllı Sera — tüm sistem
 #   python tools/make_env.py                             # ilk sefer: .env oluştur / eksikleri tamamla
-#   docker compose up -d mosquitto timescaledb           # sadece altyapı (geliştirirken)
 #   docker compose up --build                            # her şey → http://localhost:8080
-#   docker compose --profile grafana up                  # + Grafana (geliştirici aracı)
-#   docker compose --profile sonar up -d sonarqube       # + SonarQube (kod kalitesi)
 #
 # MQTT: anonim bağlantı kapalı; her servis kendi kullanıcısıyla bağlanır (infra/mosquitto/acl).
 # Portlar varsayılan olarak yalnızca bu bilgisayara açıktır. Ağdaki başka bir bilgisayardan
@@ -28,7 +25,6 @@ services:
       MQTT_PASS_DIGITAL_TWIN: ${MQTT_PASS_DIGITAL_TWIN:?MQTT_PASS_DIGITAL_TWIN .env içinde tanımlı olmalı}
       MQTT_PASS_STORAGE: ${MQTT_PASS_STORAGE:?MQTT_PASS_STORAGE .env içinde tanımlı olmalı}
       MQTT_PASS_API: ${MQTT_PASS_API:?MQTT_PASS_API .env içinde tanımlı olmalı}
-      MQTT_PASS_DEV: ${MQTT_PASS_DEV:-}                     # boşsa dev kullanıcısı oluşmaz
     ports: ["${BIND_ADDR:-127.0.0.1}:1883:1883"]           # 9001 WebSocket kaldırıldı
     volumes:
       - ./infra/mosquitto:/mosquitto/config:ro              # mosquitto.conf, acl, entrypoint.sh
@@ -136,34 +132,7 @@ services:
     depends_on: [api]
     <<: *restart
 
-  grafana:              # Opsiyonel geliştirici aracı: docker compose --profile grafana up
-    image: grafana/grafana:11.3.0
-    profiles: [grafana]
-    ports: ["${BIND_ADDR:-127.0.0.1}:3000:3000"]
-    environment:
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD .env içinde tanımlı olmalı}
-      DB_USER: ${DB_USER}
-      DB_PASSWORD: ${DB_PASSWORD}
-      DB_NAME: ${DB_NAME}
-    volumes:
-      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
-    depends_on: [timescaledb]
-
-  sonarqube:            # Opsiyonel kod kalitesi aracı: docker compose --profile sonar up -d sonarqube
-    image: sonarqube:community
-    profiles: [sonar]
-    ports: ["${BIND_ADDR:-127.0.0.1}:9000:9000"]
-    environment:
-      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"   # Docker Desktop'ta vm.max_map_count hatasını önler
-    volumes:
-      - sonar_data:/opt/sonarqube/data
-      - sonar_extensions:/opt/sonarqube/extensions
-      - sonar_logs:/opt/sonarqube/logs
-
 volumes:
   tsdata:
   mqttdata:
-  sonar_data:
-  sonar_extensions:
-  sonar_logs:
   storagespool:

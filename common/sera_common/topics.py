@@ -1,4 +1,4 @@
-"""MQTT topic sözleşmesi. contracts/README.md tablosu ile birebir aynı tutun."""
+"""MQTT topic sözleşmesi."""
 ROOT = "sera"
 
 # --- Şablonlar -------------------------------------------------------------

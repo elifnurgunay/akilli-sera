@@ -24,7 +24,6 @@ add_user rule-engine  "${MQTT_PASS_RULE_ENGINE:-}"
 add_user digital-twin "${MQTT_PASS_DIGITAL_TWIN:-}"
 add_user storage      "${MQTT_PASS_STORAGE:-}"
 add_user api          "${MQTT_PASS_API:-}"
-add_user dev          "${MQTT_PASS_DEV:-}"
 
 if [ ! -f "$PASSWD" ]; then
   echo "HATA: hiçbir MQTT kullanıcısı oluşturulamadı (.env'deki MQTT_PASS_* satırları?)" >&2
