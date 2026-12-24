@@ -1,10 +1,10 @@
 """Bölge → ürün profili: her ürünün hedef aralıkları. Tüm modüller hedefi buradan okur.
 
 Dijital ikiz (sağlık, komut denetimi, manuel gözetim), simülatör (normal koşul), API (panelin gösterdiği
-hedefler) ve varsayılan kurallar (tools/make_crop_rules.py) aynı tabloyu kullanır. Veritabanındaki
+hedefler) ve varsayılan kurallar aynı tabloyu kullanır. Veritabanındaki
 zone_targets tablosu da buradan üretilir. Bir değeri değiştirince: python tools/make_crop_rules.py
 
-Değerler gündüz koşulu içindir. Kaynaklar (ayrıntı: docs/URUN-DEGERLERI.md):
+Değerler gündüz koşulu içindir. Kaynaklar:
   Domates: OMAFA Pub. 836C (sıcaklık, CO2, pH); Shamshiri vd. 2018, Tablo 4 (nem)
   Marul:   Univ. of Kentucky CCD-CP-63; Mattson 2016 (Cornell); Rutgers (CO2, pH 5,8 ± 0,2)
   Biber:   Alberta Agriculture, Management of the Greenhouse Environment (nem: VPD 3-7 g/m3'ten hesap)

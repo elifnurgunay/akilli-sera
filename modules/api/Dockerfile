@@ -4,7 +4,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-co
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 # Bağımlılıklar kilit dosyasından: sürümler sabit, her paketin hash'i doğrulanır (--require-hashes),
-# sadece hazır paket (wheel) kurulur, kurulumda hiçbir script çalışmaz (--only-binary). Yenilemek: make lock
+# sadece hazır paket (wheel) kurulur, kurulumda hiçbir script çalışmaz (--only-binary).
 COPY modules/api/requirements.lock /app/requirements.lock
 RUN pip install --no-cache-dir --only-binary :all: --require-hashes -r /app/requirements.lock
 COPY common /app/common

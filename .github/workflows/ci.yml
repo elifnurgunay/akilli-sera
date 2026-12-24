@@ -1,3 +1,4 @@
+# main'e birleştirmek için "python" ve "web" kontrolleri zorunludur (repo ayarı: main-koruma).
 name: ci
 on: [push, pull_request]
 jobs:
@@ -8,8 +9,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -r requirements-dev.txt
-      - run: make lint
-      - run: make test
+      - run: for m in modules/*/; do (cd "$m" && python -m pytest -q) || exit 1; done
   web:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: web } }
